@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator, ChevronDown, ChevronRight, CornerDownLeft, Globe2, LogOut, Pin, Search, Sparkles, X, Zap } from 'lucide-react';
+import { Calculator, ChevronDown, ChevronRight, CornerDownLeft, Globe2, LogOut, Menu, Pin, Search, Sparkles, X, Zap } from 'lucide-react';
 import { LoginPage, loadSession, clearSession, SessionUser } from './auth';
 import { InventoryView, ControlView } from './pages1';
 import { ProcurementView, LogisticsView, WarehouseView } from './pages2';
@@ -21,10 +21,74 @@ function loadList<T>(key: string): T[] {
   try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
+/* ---- Hash routing: #/<view> and #/lab/<tool-id> ---- */
+function parseHash(): { view: View; labSeed?: string } {
+  const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const head = parts[0];
+  if (!head || !MODULES.some((m) => m.id === head)) return { view: 'home' };
+  if (head === 'lab' && parts[1]) {
+    let tool = parts[1];
+    try { tool = decodeURIComponent(tool); } catch { /* keep raw */ }
+    if (LAB_TOOLS.some((t) => t.id === tool)) return { view: 'lab', labSeed: tool };
+    return { view: 'lab' };
+  }
+  return { view: head as View };
+}
+
+function hashFor(v: View, labSeed?: string): string {
+  return v === 'lab' && labSeed ? `#/lab/${encodeURIComponent(labSeed)}` : `#/${v}`;
+}
+
+/* ---- AI provider status (honest header claim) ---- */
+type AiStatus = { state: 'loading' | 'ready' | 'none'; providers: string[] };
+
+const PROVIDER_LABELS: Record<string, string> = {
+  groq: 'Groq', cerebras: 'Cerebras', openrouter: 'OpenRouter', gemini: 'Gemini',
+  google: 'Gemini', openai: 'OpenAI', anthropic: 'Anthropic', mistral: 'Mistral',
+  together: 'Together', deepseek: 'DeepSeek',
+};
+
+function providerLabel(raw: string): string {
+  const key = raw.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  return PROVIDER_LABELS[key] || raw.trim().replace(/^\w/, (c) => c.toUpperCase());
+}
+
+/** Tolerantly read provider names from /api/chat?status=1, whatever its exact shape. */
+function parseProviders(data: unknown): string[] {
+  if (!data || typeof data !== 'object') return [];
+  const d = data as Record<string, unknown>;
+  const candidates = [d.providers, d.configuredProviders, d.configured, d.availableProviders, d.engines];
+  const names: string[] = [];
+  for (const c of candidates) {
+    if (Array.isArray(c)) {
+      for (const item of c) {
+        if (typeof item === 'string') names.push(item);
+        else if (item && typeof item === 'object') {
+          const o = item as Record<string, unknown>;
+          if (o.configured === false || o.enabled === false || o.available === false || o.keyCount === 0) continue;
+          const n = o.name ?? o.label ?? o.id ?? o.provider;
+          if (typeof n === 'string') names.push(n);
+        }
+      }
+    } else if (c && typeof c === 'object') {
+      for (const [k, v] of Object.entries(c as Record<string, unknown>)) {
+        if (v === true || (typeof v === 'number' && v > 0)) names.push(k);
+        else if (v && typeof v === 'object' && (v as Record<string, unknown>).configured !== false) names.push(k);
+      }
+    }
+    if (names.length) break;
+  }
+  if (!names.length && d.configured === true && typeof d.provider === 'string') names.push(d.provider);
+  return [...new Set(names.map(providerLabel).filter(Boolean))];
+}
+
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(() => loadSession());
-  const [view, setView] = useState<View>('home');
+  const [view, setView] = useState<View>(() => parseHash().view);
   const [seed, setSeed] = useState<string | undefined>(undefined);
+  const [labSeed, setLabSeed] = useState<string | undefined>(() => parseHash().labSeed);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [aiStatus, setAiStatus] = useState<AiStatus>({ state: 'loading', providers: [] });
   const [collapsed, setCollapsed] = useState<Group[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -33,6 +97,15 @@ export default function App() {
   const [favourites, setFavourites] = useState<View[]>(() => loadList<View>(FAV_KEY));
   const [recents, setRecents] = useState<View[]>(() => loadList<View>(RECENT_KEY));
   const searchRef = useRef<HTMLInputElement>(null);
+  const recentsRef = useRef<View[]>(recents);
+
+  function recordRecent(v: View) {
+    if (v === 'home') return;
+    const next = [v, ...recentsRef.current.filter((r) => r !== v)].slice(0, 5);
+    recentsRef.current = next;
+    setRecents(next);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* quota */ }
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -42,7 +115,7 @@ export default function App() {
         setQuery('');
         setHighlight(0);
       }
-      if (e.key === 'Escape') setPaletteOpen(false);
+      if (e.key === 'Escape') { setPaletteOpen(false); setDrawerOpen(false); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -50,28 +123,67 @@ export default function App() {
 
   useEffect(() => { if (paletteOpen) setTimeout(() => searchRef.current?.focus(), 30); }, [paletteOpen]);
 
+  // Back / forward / manual hash edits drive the view.
+  useEffect(() => {
+    const onHash = () => {
+      const route = parseHash();
+      setView(route.view);
+      setLabSeed(route.labSeed);
+      setDrawerOpen(false);
+      recordRecent(route.view);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Ask the deployment which AI providers are actually configured.
+  // In local dev there is no /api/chat function, so this fails gracefully
+  // to "AI not configured" instead of claiming engines are ready.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    fetch('/api/chat?status=1', { headers: { Accept: 'application/json' }, signal: ctrl.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        const providers = parseProviders(await res.json());
+        if (!cancelled) setAiStatus(providers.length ? { state: 'ready', providers } : { state: 'none', providers: [] });
+      })
+      .catch(() => { if (!cancelled) setAiStatus({ state: 'none', providers: [] }); })
+      .finally(() => clearTimeout(timer));
+    return () => { cancelled = true; ctrl.abort(); clearTimeout(timer); };
+  }, [user]);
+
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     const mods = MODULES.filter((m) => !q || `${m.label} ${m.desc} ${m.keywords} ${m.group}`.toLowerCase().includes(q))
       .map((m) => ({ key: m.id, view: m.id as View, seed: undefined as string | undefined, label: m.label, desc: m.desc, group: m.group as string, icon: m.icon }));
-    const lab = !q ? [] : LAB_TOOLS.filter((t) => `${t.name} ${t.desc} ${t.group} innovation lab`.toLowerCase().includes(q))
-      .map((t) => ({ key: `lab-${t.id}`, view: 'lab' as View, seed: t.id as string | undefined, label: t.name, desc: t.desc, group: `Lab · ${t.group}`, icon: moduleById('lab').icon }));
+    const lab = !q ? [] : LAB_TOOLS.filter((t) => `${t.name} ${t.desc} ${t.group} concept lab innovation lab`.toLowerCase().includes(q))
+      .map((t) => ({ key: `lab-${t.id}`, view: 'lab' as View, seed: t.id as string | undefined, label: t.name, desc: t.desc, group: `Concept Lab · ${t.group}`, icon: moduleById('lab').icon }));
     return [...mods, ...lab].slice(0, 9);
   }, [query]);
 
   if (!user) return <LoginPage onLogin={setUser} />;
 
-  function logout() { clearSession(); setUser(null); setView('home'); }
+  function logout() {
+    clearSession(); setUser(null); setView('home');
+    setSeed(undefined); setLabSeed(undefined); setDrawerOpen(false);
+    if (window.location.hash !== '#/home') window.location.hash = '#/home';
+  }
 
   function go(v: View, s?: string) {
-    setSeed(s);
+    // Copilot seed is a prompt (state only); lab seed is a tool id (in the hash).
+    setSeed(v === 'copilot' ? s : undefined);
+    const tool = v === 'lab' && s && LAB_TOOLS.some((t) => t.id === s) ? s : undefined;
+    setLabSeed(tool);
     setView(v);
     setPaletteOpen(false);
-    if (v !== 'home') {
-      const next = [v, ...recents.filter((r) => r !== v)].slice(0, 5);
-      setRecents(next);
-      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-    }
+    setDrawerOpen(false);
+    recordRecent(v);
+    const h = hashFor(v, tool);
+    if (window.location.hash !== h) window.location.hash = h;
   }
 
   function setRole(r: Role) { setRoleState(r); localStorage.setItem(ROLE_KEY, r); }
@@ -87,10 +199,21 @@ export default function App() {
   }
 
   const current = moduleById(view);
+  const aiLabel = aiStatus.state === 'ready'
+    ? `AI ready · ${aiStatus.providers.join(', ')}`
+    : aiStatus.state === 'loading' ? 'Checking AI…' : 'AI not configured';
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      <aside className="relative flex w-72 shrink-0 flex-col overflow-hidden bg-teal-deep text-cream">
+    <div className="relative flex h-screen overflow-hidden">
+      {drawerOpen && (
+        <button aria-label="Close navigation" onClick={() => setDrawerOpen(false)}
+          className="fixed inset-0 z-30 bg-teal-deep/60 backdrop-blur-sm md:hidden" />
+      )}
+      <aside className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col overflow-hidden bg-teal-deep text-cream shadow-lift transition-transform duration-300 md:static md:z-auto md:max-w-none md:translate-x-0 md:shadow-none ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <button onClick={() => setDrawerOpen(false)} aria-label="Close navigation"
+          className="absolute right-4 top-6 z-10 rounded-xl p-2 text-cream/70 transition hover:bg-white/10 hover:text-cream md:hidden">
+          <X size={19} />
+        </button>
         <div className="pointer-events-none absolute -left-24 -top-24 h-64 w-64 rounded-full bg-aurora-violet/25 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-28 -right-16 h-64 w-64 rounded-full bg-aurora-teal/20 blur-3xl" />
         <button onClick={() => go('home')} className="relative flex items-center gap-3 px-6 pb-2 pt-7 text-left">
@@ -146,28 +269,33 @@ export default function App() {
           </div>
         </div>
         <div className="relative border-t border-white/10 px-6 py-3.5 text-xs leading-relaxed text-cream/55">
-          <div className="flex items-center gap-2 font-bold text-cream/80"><Zap size={14} className="text-amber" /> Multi-engine AI · auto-failover</div>
+          <div className="flex items-center gap-2 font-bold text-cream/80"><Zap size={14} className="shrink-0 text-amber" /> <span className="truncate" title={aiLabel}>{aiStatus.state === 'ready' ? `AI configured · ${aiStatus.providers.join(', ')}` : aiLabel}</span></div>
           <div className="mt-1 flex items-center gap-2"><Globe2 size={13} className="text-aurora-teal" /> Plan · Source · Make · Deliver · Return</div>
         </div>
       </aside>
 
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="glass flex items-center justify-between gap-4 border-b border-white/60 px-8 py-3.5">
-          <div className="flex items-center gap-2 text-sm font-bold text-ink/50">
-            <span>ORBIT SCM</span> <ChevronRight size={15} />
-            <span>{current.group}</span> <ChevronRight size={15} />
-            <span className="aurora-text font-extrabold">{current.label}</span>
+        <header className="glass flex items-center justify-between gap-3 border-b border-white/60 px-4 py-3.5 sm:px-8">
+          <div className="flex min-w-0 items-center gap-2 text-sm font-bold text-ink/50">
+            <button onClick={() => setDrawerOpen(true)} aria-label="Open navigation" aria-expanded={drawerOpen}
+              className="shrink-0 rounded-xl border border-sand bg-white/80 p-2 text-teal transition hover:border-aurora-violet md:hidden">
+              <Menu size={18} />
+            </button>
+            <span className="hidden md:inline">ORBIT SCM</span> <ChevronRight size={15} className="hidden shrink-0 md:block" />
+            <span className="hidden sm:inline">{current.group}</span> <ChevronRight size={15} className="hidden shrink-0 sm:block" />
+            <span className="aurora-text truncate font-extrabold">{current.label}</span>
           </div>
           <button onClick={() => { setPaletteOpen(true); setQuery(''); }}
             className="hidden min-w-64 items-center gap-2.5 rounded-full border border-sand bg-white/80 px-4 py-2.5 text-sm font-semibold text-ink/45 transition hover:border-aurora-violet md:flex">
             <Search size={15} /> Search modules, tools, KPIs…
             <span className="ml-auto rounded-md border border-sand px-1.5 py-0.5 text-[10px] font-extrabold">Ctrl K</span>
           </button>
-          <div className="flex items-center gap-2.5 text-xs font-extrabold">
-            <span className="hidden items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 py-1.5 text-teal lg:flex">
-              <span className="pulse-dot h-2 w-2 rounded-full bg-emerald-500" /> AI engines ready
+          <div className="flex shrink-0 items-center gap-2.5 text-xs font-extrabold">
+            <span title={aiLabel} className="flex max-w-[46vw] items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 py-1.5 text-teal sm:max-w-none">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${aiStatus.state === 'ready' ? 'pulse-dot bg-emerald-500' : aiStatus.state === 'loading' ? 'pulse-dot bg-amber' : 'bg-red-400'}`} />
+              <span className="truncate">{aiLabel}</span>
             </span>
-            <span className="flex items-center gap-1.5 rounded-full bg-aurora px-3.5 py-1.5 text-white shadow-glow"><Calculator size={13} /> 23 modules + 50 lab tools</span>
+            <span className="hidden items-center gap-1.5 rounded-full bg-aurora px-3.5 py-1.5 text-white shadow-glow lg:flex"><Calculator size={13} /> 23 modules + 50 concept tools</span>
           </div>
         </header>
 
@@ -195,7 +323,7 @@ export default function App() {
           {view === 'masterdata' && <MasterDataView />}
           {view === 'network' && <NetworkView />}
           {view === 'coldchain' && <ColdChainView />}
-          {view === 'lab' && <InnovationLabView seed={seed} />}
+          {view === 'lab' && <InnovationLabView seed={labSeed} />}
         </div>
       </main>
 

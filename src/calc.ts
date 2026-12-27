@@ -95,13 +95,28 @@ export function inventoryHealth(cogs: number, avgInv: number) {
   return { turns, dio: turns > 0 ? 365 / turns : 0, weeksOfCover: turns > 0 ? 52 / turns : 0 };
 }
 
-export function landedCost(o: { unitPrice: number; qty: number; freight: number; insurancePct: number; dutyPct: number; clearance: number; handling: number }) {
+export type DutyBase = 'CIF' | 'FOB';
+
+export function landedCost(o: {
+  unitPrice: number; qty: number; freight: number; insurancePct: number; dutyPct: number;
+  clearance: number; handling: number;
+  /** Customs value duty is charged on. CIF = goods + freight + insurance;
+   *  FOB = goods value only (freight/insurance excluded). Defaults to CIF. */
+  dutyBase?: DutyBase;
+}) {
   const goods = o.unitPrice * o.qty;
   const insurance = goods * (o.insurancePct / 100);
   const cif = goods + o.freight + insurance;
-  const duty = cif * (o.dutyPct / 100);
+  const fob = goods;
+  const dutyBase = o.dutyBase ?? 'CIF';
+  const dutyBaseValue = dutyBase === 'FOB' ? fob : cif;
+  const duty = dutyBaseValue * (o.dutyPct / 100);
   const total = cif + duty + o.clearance + o.handling;
-  return { goods, insurance, cif, duty, total, perUnit: o.qty > 0 ? total / o.qty : 0, upliftPct: goods > 0 ? (total / goods - 1) * 100 : 0 };
+  return {
+    goods, insurance, cif, fob, dutyBase, dutyBaseValue, duty, total,
+    perUnit: o.qty > 0 ? total / o.qty : 0,
+    upliftPct: goods > 0 ? (total / goods - 1) * 100 : 0,
+  };
 }
 
 export function cbmCalc(l: number, w: number, h: number, qty: number, weightKg: number) {
@@ -128,3 +143,164 @@ export function freightModes(distanceKm: number, weightKg: number) {
   ];
 }
 function cbmRate(d: number) { return d > 8000 ? 95 : d > 4000 ? 65 : 40; }
+
+/* ---------------- S&OP scenario ----------------
+ * Lead time bites through pipeline inventory (Little's law):
+ *   pipeline = avg weekly demand x lead-time weeks.
+ * If demand is shifted up, the pipeline must grow by
+ *   incrementalPipeline = (weekly demand - weekly base forecast) x lead weeks,
+ * and that build is funded out of the raw supply-demand gap, giving the
+ * effective gap. Longer lead time therefore widens a shortfall (and raises
+ * stockout risk) whenever demand runs above the base forecast; falling
+ * demand releases pipeline stock back into the gap. Units follow the input
+ * series (the UI feeds k units). */
+export function sopScenario(o: {
+  months: { month: string; forecast: number }[];
+  demandShiftPct: number;
+  supplyShiftPct: number;
+  leadWeeks: number;
+}) {
+  const rows = o.months.map((m) => {
+    const demand = Math.round(m.forecast * (1 + o.demandShiftPct / 100));
+    const supply = Math.round(m.forecast * (1 + o.supplyShiftPct / 100));
+    return { month: m.month, demand, supply, gap: supply - demand };
+  });
+  const totalDemand = rows.reduce((s, r) => s + r.demand, 0);
+  const totalSupply = rows.reduce((s, r) => s + r.supply, 0);
+  const totalGap = totalSupply - totalDemand;
+  const horizonWeeks = Math.max(1, (o.months.length * 52) / 12);
+  const weeklyDemand = totalDemand / horizonWeeks;
+  const weeklyBase = o.months.reduce((s, m) => s + m.forecast, 0) / horizonWeeks;
+  const leadWeeks = Math.max(0, o.leadWeeks);
+  const pipelineInventory = weeklyDemand * leadWeeks;
+  const incrementalPipeline = (weeklyDemand - weeklyBase) * leadWeeks;
+  const effectiveGap = totalGap - incrementalPipeline;
+  const shortfall = Math.max(0, -effectiveGap);
+  const bufferWeeks = weeklyDemand > 0 ? Math.max(0, effectiveGap) / weeklyDemand : 0;
+  const shortfallRatio = totalDemand > 0 ? shortfall / totalDemand : 0;
+  const serviceRisk = Math.min(95, Math.max(2,
+    5 + leadWeeks * 1.2 + shortfallRatio * 220 - bufferWeeks * 3));
+  return {
+    rows, totalDemand, totalSupply, totalGap, horizonWeeks, weeklyDemand,
+    pipelineInventory, incrementalPipeline, effectiveGap, shortfall,
+    bufferWeeks, serviceRisk,
+  };
+}
+
+/* ---------------- MRP netting ----------------
+ * Net requirement = gross requirement (demand + safety stock) minus every
+ * source already committed: on hand + open purchase orders + scheduled
+ * receipts. Count each committed unit once — if a scheduled receipt IS an
+ * open PO line, enter it in only one of the two fields. */
+export function mrpNet(o: {
+  demand: number; safetyStock: number; onHand: number;
+  openPo?: number; scheduledReceipts?: number; lotSize?: number;
+}) {
+  const openPo = Math.max(0, o.openPo ?? 0);
+  const scheduledReceipts = Math.max(0, o.scheduledReceipts ?? 0);
+  const grossRequirement = o.demand + o.safetyStock;
+  const available = o.onHand + openPo + scheduledReceipts;
+  const netRequirement = Math.max(0, grossRequirement - available);
+  const lot = o.lotSize ?? 0;
+  const plannedOrder = lot > 0 ? Math.ceil(netRequirement / lot) * lot : netRequirement;
+  const projectedStock = available + plannedOrder - o.demand;
+  return {
+    grossRequirement, openPo, scheduledReceipts, available,
+    netRequirement, plannedOrder, projectedStock,
+  };
+}
+
+/* ---------------- Forecast accuracy ----------------
+ * Zero-actual periods are COUNTED, not dropped: their whole forecast is
+ * absolute error in the WMAPE numerator, while the denominator stays
+ * sum(actual) — so a zero-actual month with a forecast always worsens
+ * WMAPE. If every actual is zero the denominator is 0 and WMAPE/bias are
+ * undefined (null), never silently 0%. */
+export function forecastAccuracy(rows: { actual: number; forecast: number }[]) {
+  const totalActual = rows.reduce((s, r) => s + r.actual, 0);
+  const totalForecast = rows.reduce((s, r) => s + r.forecast, 0);
+  const absError = rows.reduce((s, r) => s + Math.abs(r.actual - r.forecast), 0);
+  const zeroActualCount = rows.filter((r) => r.actual === 0).length;
+  const wmape = totalActual > 0 ? (absError / totalActual) * 100 : null;
+  const bias = totalActual > 0 ? ((totalForecast - totalActual) / totalActual) * 100 : null;
+  return {
+    periodCount: rows.length, zeroActualCount, totalActual, totalForecast,
+    absError, wmape, bias, accuracy: wmape === null ? null : 100 - wmape,
+  };
+}
+
+/* ---------------- Warehouse capacity ----------------
+ * Beam levels are DERIVED from clear height: each level needs one level
+ * pitch (pallet + load height + beam + clearance, default 1.8 m), so
+ *   levels = floor(clearHeight / levelPitch)
+ * and pallet positions scale with it. Raising clear height past the next
+ * pitch multiple adds a full level of positions; below one pitch, zero. */
+export function warehouseCapacity(o: {
+  area: number; clearHeight: number; utilisationPct: number;
+  palletFootprint: number; levelPitch?: number;
+}) {
+  const levelPitch = o.levelPitch && o.levelPitch > 0 ? o.levelPitch : 1.8;
+  const levels = Math.max(0, Math.floor(Math.max(0, o.clearHeight) / levelPitch));
+  const utilisation = Math.min(100, Math.max(0, o.utilisationPct)) / 100;
+  const positionsPerLevel = o.palletFootprint > 0
+    ? Math.floor((Math.max(0, o.area) * utilisation) / o.palletFootprint)
+    : 0;
+  const positions = positionsPerLevel * levels;
+  return {
+    levelPitch, levels, positionsPerLevel, positions,
+    cubicVolume: Math.max(0, o.area) * Math.max(0, o.clearHeight),
+    positionsPer1000: o.area > 0 ? positions / (o.area / 1000) : 0,
+    effectivePositions: positions * 0.85,
+  };
+}
+
+/* ---------------- Control tower ----------------
+ * Each exception is linked to a shipment. Resolving it cuts that
+ * shipment's risk score (High -40, Medium -35, Low -20, floored at 0) and
+ * the board status is re-derived from risk: >=80 Delayed, >=40 At risk,
+ * else On track. When every exception linked to a shipment is resolved,
+ * its issue clears. KPI counts are derived from the updated board, so
+ * they move the moment an exception is resolved. */
+export type ShipmentStatus = 'Delayed' | 'At risk' | 'On track';
+export const EXCEPTION_RISK_CUT: Record<string, number> = { High: 40, Medium: 35, Low: 20 };
+
+export function statusFromRisk(risk: number): ShipmentStatus {
+  return risk >= 80 ? 'Delayed' : risk >= 40 ? 'At risk' : 'On track';
+}
+
+export function applyResolvedExceptions<
+  S extends { id: string; status: string; risk: number; issue: string },
+  E extends { id: string; severity: string; shipmentId?: string },
+>(shipments: S[], exceptions: E[], resolvedIds: string[]): (S & { status: ShipmentStatus })[] {
+  const resolved = new Set(resolvedIds);
+  return shipments.map((s) => {
+    const linked = exceptions.filter((e) => e.shipmentId === s.id);
+    const cut = linked
+      .filter((e) => resolved.has(e.id))
+      .reduce((sum, e) => sum + (EXCEPTION_RISK_CUT[e.severity] ?? 0), 0);
+    const risk = Math.max(0, s.risk - cut);
+    const allLinkedResolved = linked.length > 0 && linked.every((e) => resolved.has(e.id));
+    return {
+      ...s, risk, status: statusFromRisk(risk),
+      issue: allLinkedResolved ? '—' : s.issue,
+    };
+  });
+}
+
+export function controlKpis(
+  shipments: { status: string }[],
+  exceptions: { id: string }[],
+  resolvedIds: string[],
+) {
+  const resolved = new Set(resolvedIds);
+  const delayed = shipments.filter((s) => s.status === 'Delayed').length;
+  const atRisk = shipments.filter((s) => s.status === 'At risk').length;
+  const onTrack = shipments.filter((s) => s.status === 'On track').length;
+  return {
+    total: shipments.length, delayed, atRisk, onTrack,
+    atRiskOrDelayed: delayed + atRisk,
+    atRiskOrDelayedPct: shipments.length ? ((delayed + atRisk) / shipments.length) * 100 : 0,
+    exceptionsOpen: exceptions.filter((e) => !resolved.has(e.id)).length,
+    exceptionsResolved: exceptions.filter((e) => resolved.has(e.id)).length,
+  };
+}

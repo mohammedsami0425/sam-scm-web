@@ -132,10 +132,10 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
           </h1>
           <p className="mt-5 max-w-md text-base leading-relaxed text-cream/70">
             AI copilot, control tower, planning, sourcing, manufacturing, logistics, returns and intelligence —
-            the whole operation under one roof, for teams anywhere on Earth.
+            a demo workspace with sample data for exploring the whole operation in one place.
           </p>
           <div className="mt-9 grid max-w-md grid-cols-3 gap-4">
-            {[['23', 'live modules'], ['60+', 'SCM tools'], ['24/7', 'AI failover']].map(([n, l]) => (
+            {[['23', 'modules'], ['50', 'concept lab tools'], ['Demo', 'local account']].map(([n, l]) => (
               <div key={l} className="rounded-2xl border border-cream/12 bg-cream/5 px-4 py-3.5">
                 <div className="font-display text-2xl font-bold text-amber">{n}</div>
                 <div className="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-cream/55">{l}</div>
@@ -145,9 +145,9 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
         </div>
 
         <div className="relative space-y-2.5 text-sm font-semibold text-cream/75">
-          <div className="flex items-center gap-2.5"><Zap size={16} className="text-amber" /> Multi-engine AI with automatic failover</div>
+          <div className="flex items-center gap-2.5"><Zap size={16} className="text-amber" /> AI copilot via the providers configured for this deployment</div>
           <div className="flex items-center gap-2.5"><Globe2 size={16} className="text-amber" /> Built for global trade — Incoterms, freight, customs</div>
-          <div className="flex items-center gap-2.5"><ShieldCheck size={16} className="text-amber" /> Your workspace, your data, your control</div>
+          <div className="flex items-center gap-2.5"><ShieldCheck size={16} className="text-amber" /> Demo account &amp; chat history stored in this browser</div>
         </div>
       </div>
 
@@ -160,11 +160,11 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
           </div>
 
           <h2 className="font-display text-4xl font-bold text-teal">
-            {mode === 'login' ? 'Welcome back' : mode === 'signup' ? 'Create your workspace' : 'Reset password'}
+            {mode === 'login' ? 'Welcome back' : mode === 'signup' ? 'Create your account' : 'Reset password'}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-ink/60">
             {mode === 'login' ? 'Sign in to your supply chain command center.'
-              : mode === 'signup' ? 'One account for planning, sourcing, moving and delivering.'
+              : mode === 'signup' ? 'Create a demo account stored only in this browser.'
               : 'Set a new password for the account stored on this device.'}
           </p>
 
@@ -266,8 +266,10 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
           </button>
 
           <p className="mt-7 text-center text-[11px] leading-relaxed text-ink/40">
-            Demo authentication — accounts are stored locally on this device with salted SHA-256
-            password hashing. Production deployment connects enterprise SSO / Supabase Auth.
+            Demo authentication only — your account is stored locally in this browser
+            (salted SHA-256 password hash), not on a server, so don't reuse a password
+            from elsewhere. Chat messages you send are transmitted to the configured AI
+            providers to generate replies; chat history is stored in this browser only.
           </p>
         </div>
       </div>

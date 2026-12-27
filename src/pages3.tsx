@@ -4,7 +4,7 @@ import { AreaChart, Area, BarChart, Bar as RBar, XAxis, YAxis, Tooltip, Responsi
 import { Page, Card, Metric, Tabs, Bar, SampleNote } from './ui';
 import { ChatView } from './chat';
 import { FORECAST, KPI_DICT, BENCHMARKS, GLOSSARY } from './demo';
-import { fmt } from './calc';
+import { fmt, sopScenario } from './calc';
 
 export function SopView() {
   const [demandShift, setDemandShift] = useState(10);
@@ -12,14 +12,17 @@ export function SopView() {
   const [leadWeeks, setLeadWeeks] = useState(6);
 
   const base = FORECAST.slice(6); // Jan-Apr forecast
-  const scenario = base.map((m) => {
-    const demand = Math.round((m.forecast || 0) * (1 + demandShift / 100));
-    const supply = Math.round((m.forecast || 0) * (1 + supplyShift / 100));
-    return { month: m.month, demand, supply, gap: supply - demand };
+  // Lead time feeds the gap via pipeline inventory (Little's law): a demand
+  // uplift must also fund the extra in-transit stock, so longer lead time
+  // widens the effective shortfall and the stockout risk. See calc.ts.
+  const sop = sopScenario({
+    months: base.map((m) => ({ month: m.month, forecast: m.forecast || 0 })),
+    demandShiftPct: demandShift, supplyShiftPct: supplyShift, leadWeeks,
   });
-  const totalGap = scenario.reduce((s, r) => s + r.gap, 0);
-  const serviceRisk = totalGap < 0 ? Math.min(95, Math.abs(totalGap) / 4) : Math.max(2, 12 - totalGap / 10);
-  const bufferWeeks = Math.max(0, (totalGap / 500) * 4.33);
+  const scenario = sop.rows;
+  const totalGap = sop.effectiveGap;
+  const serviceRisk = sop.serviceRisk;
+  const bufferWeeks = sop.bufferWeeks;
 
   return (
     <Page title="S&OP Studio" sub="Balance demand, supply and cash before the month balances you. Move the levers, watch the gap." badge="Scenario simulator">
@@ -59,13 +62,22 @@ export function SopView() {
             ))}
           </div>
           <div className="mt-6 grid grid-cols-2 gap-3">
-            <Metric label="4-month gap" value={`${totalGap >= 0 ? '+' : ''}${fmt(totalGap)}k`} accent note={totalGap >= 0 ? 'surplus units' : 'shortage units'} />
+            <Metric label="4-month effective gap" value={`${totalGap >= 0 ? '+' : ''}${fmt(totalGap)}k`} accent
+              note={`raw gap ${sop.totalGap >= 0 ? '+' : ''}${fmt(sop.totalGap)}k, after pipeline build`} />
             <Metric label="Stockout risk" value={`${fmt(serviceRisk)}%`} note={leadWeeks > 8 ? 'long lead time amplifies risk' : 'within planning tolerance'} />
+            <Metric label="Pipeline inventory" value={`${fmt(sop.pipelineInventory)}k`}
+              note={`weekly demand ${fmt(sop.weeklyDemand)}k × ${leadWeeks} wks lead time`} />
+            <Metric label={sop.shortfall > 0 ? 'Shortfall to cover' : 'Buffer cover'}
+              value={sop.shortfall > 0 ? `${fmt(sop.shortfall)}k` : `${fmt(bufferWeeks, 1)} wks`}
+              note={sop.shortfall > 0 ? 'expedite / dual-source / shape demand' : 'weeks of demand in surplus'} />
           </div>
           <p className="mt-4 text-sm leading-relaxed text-ink/65">
             {totalGap < 0
-              ? <>Demand outruns supply by <strong className="text-clay">{fmt(Math.abs(totalGap))}k units</strong>. Options: expedite, dual-source, demand shaping, or accept allocation. Decide in S&OP — not in the warehouse.</>
-              : <>Supply covers demand with <strong className="text-teal">{fmt(bufferWeeks, 1)} weeks</strong> of buffer. Watch DIO — surplus is cash asleep.</>}
+              ? <>Demand outruns supply by <strong className="text-clay">{fmt(Math.abs(totalGap))}k units</strong> once the
+                {sop.incrementalPipeline > 0 ? <> extra <strong>{fmt(sop.incrementalPipeline)}k</strong> of pipeline stock a {leadWeeks}-week lead time forces you to fund</> : ' pipeline position'} is counted.
+                Options: expedite, dual-source, demand shaping, or accept allocation. Decide in S&OP — not in the warehouse.</>
+              : <>Supply covers demand with <strong className="text-teal">{fmt(bufferWeeks, 1)} weeks</strong> of buffer after funding
+                <strong> {fmt(sop.pipelineInventory)}k</strong> of pipeline stock. Watch DIO — surplus is cash asleep.</>}
           </p>
         </Card>
 

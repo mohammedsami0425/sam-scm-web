@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Copy, Check, Ship, Plane, TrainFront, Truck } from 'lucide-react';
 import { BarChart, Bar as RBar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
 import { Page, Card, NumField, Metric, Tabs, Bar, SampleNote } from './ui';
-import { cbmCalc, freightModes, fmt, money } from './calc';
+import { cbmCalc, freightModes, fmt, money, warehouseCapacity } from './calc';
 import { SUPPLIERS } from './demo';
 import { INCOTERMS } from './data';
 
@@ -304,7 +304,7 @@ export function LogisticsView() {
 
 export function WarehouseView() {
   const [tab, setTab] = useState<'slotting' | 'capacity' | 'pick'>('slotting');
-  const [cap, setCap] = useState({ area: 12000, height: 10, utilisation: 78, palletFootprint: 1.44, levels: 5 });
+  const [cap, setCap] = useState({ area: 12000, height: 10, utilisation: 78, palletFootprint: 1.44, levelPitch: 1.8 });
   const [pick, setPick] = useState({ lines: 8400, pickers: 14, hours: 7.5, accuracy: 99.7, costPerHour: 19 });
 
   const zones = [
@@ -312,7 +312,13 @@ export function WarehouseView() {
     { zone: 'Mid zone', cls: 'B', skus: '22% of SKUs', picks: '27% of picks', rule: 'Standard racking, weekly cycle count' },
     { zone: 'Reserve / bulk zone', cls: 'C', skus: '70% of SKUs', picks: '11% of picks', rule: 'High-bay reserve, min/max, monthly count' },
   ];
-  const positions = Math.floor((cap.area * (cap.utilisation / 100)) / cap.palletFootprint) * cap.levels;
+  // Beam levels derive from clear height (floor(height / level pitch)), so
+  // height genuinely drives pallet positions. See calc.ts.
+  const capacity = warehouseCapacity({
+    area: cap.area, clearHeight: cap.height, utilisationPct: cap.utilisation,
+    palletFootprint: cap.palletFootprint, levelPitch: cap.levelPitch,
+  });
+  const positions = capacity.positions;
   const linesPerHour = pick.pickers > 0 && pick.hours > 0 ? pick.lines / (pick.pickers * pick.hours) : 0;
   const costPerLine = pick.lines > 0 ? (pick.pickers * pick.hours * pick.costPerHour) / pick.lines : 0;
   const errors = pick.lines * (1 - pick.accuracy / 100);
@@ -354,16 +360,21 @@ export function WarehouseView() {
             <NumField label="Clear height" value={cap.height} set={(n) => setCap({ ...cap, height: n })} suffix="m" />
             <NumField label="Racking utilisation of floor" value={cap.utilisation} set={(n) => setCap({ ...cap, utilisation: n })} suffix="%" />
             <NumField label="Pallet footprint" value={cap.palletFootprint} set={(n) => setCap({ ...cap, palletFootprint: n })} step={0.12} suffix="m²" />
-            <NumField label="Beam levels" value={cap.levels} set={(n) => setCap({ ...cap, levels: n })} />
+            <NumField label="Level pitch (pallet + beam + clearance)" value={cap.levelPitch} set={(n) => setCap({ ...cap, levelPitch: n })} step={0.1} suffix="m / level" />
           </div></Card>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Metric label="Pallet positions" value={fmt(positions)} accent />
-            <Metric label="Cubic volume" value={`${fmt(cap.area * cap.height)} m³`} />
-            <Metric label="Positions / 1,000 m²" value={fmt(positions / (cap.area / 1000))} note="benchmark 900–1,400 selective racking" />
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Metric label="Pallet positions" value={fmt(positions)} accent
+              note={`${fmt(capacity.positionsPerLevel)} / level × ${capacity.levels} levels`} />
+            <Metric label="Beam levels from height" value={String(capacity.levels)} accent
+              note={`floor(${fmt(cap.height, 1)} m ÷ ${fmt(capacity.levelPitch, 1)} m pitch)${capacity.levels === 0 ? ' — height fits no level' : ''}`} />
+            <Metric label="Cubic volume" value={`${fmt(capacity.cubicVolume)} m³`} />
+            <Metric label="Positions / 1,000 m²" value={fmt(capacity.positionsPer1000)} note="benchmark 900–1,400 selective racking" />
           </div>
           <Card className="text-sm leading-relaxed">
+            Clear height is capacity: every extra <strong className="text-teal">{fmt(capacity.levelPitch, 1)} m</strong> of height adds a full beam level
+            (<strong className="text-teal">{fmt(capacity.positionsPerLevel)} positions</strong> here) — height below the next pitch multiple adds nothing.
             Plan at <strong className="text-teal">85% occupancy</strong> — above that, putaway travel and congestion destroy productivity.
-            Effective working capacity here ≈ <strong className="text-teal">{fmt(positions * 0.85)} positions</strong>.
+            Effective working capacity here ≈ <strong className="text-teal">{fmt(capacity.effectivePositions)} positions</strong>.
           </Card>
         </div>
       )}

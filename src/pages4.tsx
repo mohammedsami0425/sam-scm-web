@@ -1,27 +1,33 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Leaf, ShieldAlert, ThermometerSnowflake } from 'lucide-react';
 import { Page, Card, NumField, Metric, Bar, SampleNote } from './ui';
-import { fmt, money } from './calc';
+import { fmt, money, forecastAccuracy, mrpNet } from './calc';
 
 const pct = (n: number, d = 1) => `${fmt(n, d)}%`;
 
 /* ---------------- Demand Planning ---------------- */
 export function DemandView() {
   const [rows, setRows] = useState('Jan, 10200, 9800\nFeb, 10800, 11200\nMar, 11500, 10900\nApr, 12100, 12600\nMay, 11800, 11100\nJun, 12400, 12900');
+  // Zero-actual periods stay in: their forecast is pure error in the WMAPE
+  // numerator, denominator is Σactual. Dropping them flattered accuracy.
   const data = useMemo(() => rows.split('\n').map((l) => {
     const [m, a, f] = l.split(',').map((x) => x.trim());
     return { m, actual: parseFloat(a) || 0, forecast: parseFloat(f) || 0 };
-  }).filter((r) => r.actual > 0), [rows]);
-  const totA = data.reduce((s, r) => s + r.actual, 0);
-  const totF = data.reduce((s, r) => s + r.forecast, 0);
-  const wmape = totA ? (data.reduce((s, r) => s + Math.abs(r.actual - r.forecast), 0) / totA) * 100 : 0;
-  const bias = totA ? ((totF - totA) / totA) * 100 : 0;
+  }).filter((r) => r.m), [rows]);
+  const fc = forecastAccuracy(data);
+  const { wmape, bias } = fc;
+  const zeroNote = fc.zeroActualCount > 0
+    ? ` · incl. ${fc.zeroActualCount} zero-actual period${fc.zeroActualCount > 1 ? 's' : ''} (forecast counted as error)`
+    : '';
   return (
     <Page title="Demand Planning" sub="Forecast quality is a supply chain superpower. Measure accuracy and bias before they become excess stock or stockouts." badge="Forecast intelligence">
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        <Metric label="WMAPE" value={pct(wmape)} note={wmape <= 15 ? 'World-class for SKU-family level' : wmape <= 25 ? 'Healthy — tighten the tail' : 'High — segment & cleanse history'} accent />
-        <Metric label="Forecast bias" value={`${bias >= 0 ? '+' : ''}${pct(bias)}`} note={Math.abs(bias) <= 3 ? 'Balanced — no systematic over/under' : bias > 0 ? 'Over-forecasting → excess inventory risk' : 'Under-forecasting → service risk'} />
-        <Metric label="Accuracy (1 − WMAPE)" value={pct(100 - wmape)} note="Track FVA: does human override beat the statistical baseline?" />
+        <Metric label="WMAPE" value={wmape === null ? 'n/a' : pct(wmape)}
+          note={(wmape === null ? 'Undefined — Σactual is 0, no denominator' : wmape <= 15 ? 'World-class for SKU-family level' : wmape <= 25 ? 'Healthy — tighten the tail' : 'High — segment & cleanse history') + zeroNote} accent />
+        <Metric label="Forecast bias" value={bias === null ? 'n/a' : `${bias >= 0 ? '+' : ''}${pct(bias)}`}
+          note={bias === null ? 'Undefined — Σactual is 0' : Math.abs(bias) <= 3 ? 'Balanced — no systematic over/under' : bias > 0 ? 'Over-forecasting → excess inventory risk' : 'Under-forecasting → service risk'} />
+        <Metric label="Accuracy (1 − WMAPE)" value={fc.accuracy === null ? 'n/a' : pct(fc.accuracy)}
+          note={`${fc.periodCount} periods scored${zeroNote}. Track FVA: does human override beat the baseline?`} />
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
@@ -33,19 +39,23 @@ export function DemandView() {
         <Card className="lg:col-span-3">
           <h3 className="mb-4 font-display text-lg font-bold text-teal">Period detail</h3>
           <div className="space-y-3">
-            {data.map((r) => {
-              const err = ((r.forecast - r.actual) / r.actual) * 100;
+            {data.map((r, i) => {
+              // % error is undefined on a zero actual — show it, don't divide by it.
+              const err = r.actual !== 0 ? ((r.forecast - r.actual) / r.actual) * 100 : null;
               return (
-                <div key={r.m} className="flex items-center gap-4">
+                <div key={`${r.m}-${i}`} className="flex items-center gap-4">
                   <span className="w-10 font-extrabold text-teal">{r.m}</span>
-                  <div className="flex-1"><Bar pct={Math.abs(err) * 4} color={Math.abs(err) > 8 ? 'bg-clay' : 'bg-aurora'} /></div>
+                  <div className="flex-1"><Bar pct={err === null ? (r.forecast !== 0 ? 100 : 0) : Math.abs(err) * 4} color={err === null || Math.abs(err) > 8 ? 'bg-clay' : 'bg-aurora'} /></div>
                   <span className="w-44 text-right text-sm font-bold text-ink/60">A {fmt(r.actual)} · F {fmt(r.forecast)}</span>
-                  <span className={`w-16 text-right text-sm font-extrabold ${Math.abs(err) > 8 ? 'text-clay' : 'text-emerald-600'}`}>{err >= 0 ? '+' : ''}{pct(err)}</span>
+                  <span className={`w-28 text-right text-sm font-extrabold ${err === null || Math.abs(err) > 8 ? 'text-clay' : 'text-emerald-600'}`}>
+                    {err === null ? 'zero actual' : `${err >= 0 ? '+' : ''}${pct(err)}`}
+                  </span>
                 </div>
               );
             })}
           </div>
-          <p className="mt-5 text-sm leading-relaxed text-ink/65"><strong className="text-teal">Rule of thumb:</strong> fix bias first (it compounds into inventory), then chase accuracy. A forecast that is consistently +5% high quietly buys you a warehouse of regret.</p>
+          <p className="mt-5 text-sm leading-relaxed text-ink/65"><strong className="text-teal">Rule of thumb:</strong> fix bias first (it compounds into inventory), then chase accuracy. A forecast that is consistently +5% high quietly buys you a warehouse of regret.
+            WMAPE = Σ|actual − forecast| ÷ Σactual — zero-actual periods count in the numerator (their forecast is error) but add nothing to the denominator.</p>
         </Card>
       </div>
       <SampleNote text="Sample series pre-loaded — paste your own actual/forecast to score it instantly." />
@@ -57,6 +67,8 @@ export function DemandView() {
 export function MrpView() {
   const [demand, setDemand] = useState(1000);
   const [onHand, setOnHand] = useState(240);
+  const [openPo, setOpenPo] = useState(150);
+  const [scheduled, setScheduled] = useState(100);
   const [safety, setSafety] = useState(120);
   const [lot, setLot] = useState(250);
   const [lead, setLead] = useState(14);
@@ -67,14 +79,19 @@ export function MrpView() {
     { part: 'Fastener kit', per: 4, stock: 5200 },
     { part: 'Sensor module', per: 2, stock: 1100 },
   ];
-  const net = Math.max(0, demand + safety - onHand);
-  const planned = Math.ceil(net / lot) * lot;
+  const mrp = mrpNet({
+    demand, safetyStock: safety, onHand,
+    openPo, scheduledReceipts: scheduled, lotSize: lot,
+  });
+  const net = mrp.netRequirement;
+  const planned = mrp.plannedOrder;
   return (
-    <Page title="Supply & MRP" sub="Explode the bill of materials, net against stock and safety, and see exactly what to order — and what will stop the line." badge="BOM explosion">
+    <Page title="Supply & MRP" sub="Explode the bill of materials, net against stock, open POs and scheduled receipts, and see exactly what to order — and what will stop the line." badge="BOM explosion">
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        <Metric label="Net requirement" value={`${fmt(net)} units`} note="Demand + safety − on hand" accent />
+        <Metric label="Net requirement" value={`${fmt(net)} units`}
+          note={`Demand + safety (${fmt(mrp.grossRequirement)}) − on hand, open PO & scheduled receipts (${fmt(mrp.available)})`} accent />
         <Metric label="Planned order (lot-sized)" value={`${fmt(planned)} units`} note={`Lots of ${fmt(lot)} · release ${lead} days before need`} />
-        <Metric label="Projected stock after" value={`${fmt(onHand + planned - demand)} units`} note="Target: at or just above safety stock" />
+        <Metric label="Projected stock after" value={`${fmt(mrp.projectedStock)} units`} note="On hand + inbound + planned − demand; target at/above safety" />
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
@@ -82,10 +99,17 @@ export function MrpView() {
           <div className="grid gap-4">
             <NumField label="Gross demand" value={demand} set={setDemand} suffix="units" />
             <NumField label="On hand" value={onHand} set={setOnHand} suffix="units" />
+            <NumField label="Open purchase orders" value={openPo} set={setOpenPo} suffix="units inbound" />
+            <NumField label="Scheduled receipts" value={scheduled} set={setScheduled} suffix="units due" />
             <NumField label="Safety stock" value={safety} set={setSafety} suffix="units" />
             <NumField label="Lot size" value={lot} set={setLot} suffix="units" />
             <NumField label="Lead time" value={lead} set={setLead} suffix="days" />
           </div>
+          <p className="mt-4 text-xs leading-relaxed text-ink/55">
+            Open POs and scheduled receipts already committed reduce the net requirement unit-for-unit —
+            ordering them again is how excess stock is born. Count each inbound unit once: if a scheduled
+            receipt is an open PO line, enter it in only one field.
+          </p>
         </Card>
         <div className="glass overflow-hidden rounded-3xl shadow-cozy lg:col-span-3">
           <div className="bg-aurora-soft px-6 py-4 font-display text-lg font-bold text-teal">Component requirements for {fmt(planned)} parents</div>

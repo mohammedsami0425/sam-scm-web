@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { LineChart, Line, AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
 import { Page, Card, NumField, Metric, Tabs, Bar, SampleNote } from './ui';
-import { eoq, eoqCurve, safetyStock, abcAnalysis, inventoryHealth, landedCost, fmt, money } from './calc';
+import { eoq, eoqCurve, safetyStock, abcAnalysis, inventoryHealth, landedCost, fmt, money, applyResolvedExceptions, controlKpis, type DutyBase } from './calc';
 import { TICKER, SHIPMENTS, EXCEPTIONS, FORECAST } from './demo';
 
 export type View = 'home' | 'copilot' | 'inventory' | 'control' | 'procurement' | 'logistics' | 'warehouse' | 'sop' | 'analytics' | 'career' | 'knowledge';
@@ -173,7 +173,8 @@ export function InventoryView() {
   const [filled, setFilled] = useState(50440);
   const [orders, setOrders] = useState(3400);
   const [otifOrders, setOtifOrders] = useState(3202);
-  const [lc, setLc] = useState({ unitPrice: 42, qty: 5000, freight: 6850, insurancePct: 0.35, dutyPct: 6.5, clearance: 850, handling: 1200 });
+  const [lc, setLc] = useState<{ unitPrice: number; qty: number; freight: number; insurancePct: number; dutyPct: number; clearance: number; handling: number; dutyBase: DutyBase }>(
+    { unitPrice: 42, qty: 5000, freight: 6850, insurancePct: 0.35, dutyPct: 6.5, clearance: 850, handling: 1200, dutyBase: 'CIF' });
 
   const e = useMemo(() => eoq(Math.max(demand, 1), Math.max(orderCost, 1), Math.max(holding, 0.01)), [demand, orderCost, holding]);
   const curve = useMemo(() => eoqCurve(Math.max(demand, 1), Math.max(orderCost, 1), Math.max(holding, 0.01)), [demand, orderCost, holding]);
@@ -338,19 +339,35 @@ export function InventoryView() {
             <NumField label="Quantity" value={lc.qty} set={(n) => setLc({ ...lc, qty: n })} suffix="units" />
             <NumField label="International freight" value={lc.freight} set={(n) => setLc({ ...lc, freight: n })} suffix="$" />
             <NumField label="Insurance" value={lc.insurancePct} set={(n) => setLc({ ...lc, insurancePct: n })} step={0.05} suffix="% of goods" />
-            <NumField label="Import duty" value={lc.dutyPct} set={(n) => setLc({ ...lc, dutyPct: n })} step={0.5} suffix="% of CIF" />
+            <NumField label="Import duty" value={lc.dutyPct} set={(n) => setLc({ ...lc, dutyPct: n })} step={0.5} suffix={`% of ${lc.dutyBase}`} />
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-extrabold uppercase tracking-wide text-ink/50">Duty base (customs value)</span>
+              <div className="flex gap-1.5 rounded-2xl border border-sand bg-cream p-1.5">
+                {(['CIF', 'FOB'] as DutyBase[]).map((b) => (
+                  <button key={b} type="button" onClick={() => setLc({ ...lc, dutyBase: b })}
+                    className={`flex-1 rounded-xl px-3 py-2 text-sm font-extrabold transition ${lc.dutyBase === b ? 'bg-teal text-cream' : 'text-teal hover:bg-sand'}`}>
+                    {b}
+                  </button>
+                ))}
+              </div>
+              <span className="mt-1 block text-xs font-semibold text-ink/40">
+                {lc.dutyBase === 'CIF' ? 'Duty on goods + freight + insurance' : 'Duty on goods value only — freight/insurance excluded'}
+              </span>
+            </label>
             <NumField label="Clearance & brokerage" value={lc.clearance} set={(n) => setLc({ ...lc, clearance: n })} suffix="$" />
             <NumField label="Handling & delivery" value={lc.handling} set={(n) => setLc({ ...lc, handling: n })} suffix="$" />
           </div></Card>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Landed cost / unit" value={money(landed.perUnit, 2)} accent />
             <Metric label="Total landed" value={money(landed.total)} accent />
-            <Metric label="CIF value" value={money(landed.cif)} />
+            <Metric label={`${landed.dutyBase} duty base`} value={money(landed.dutyBaseValue)}
+              note={landed.dutyBase === 'CIF' ? `CIF incl. freight + insurance` : `FOB goods only · CIF is ${money(landed.cif)}`} />
             <Metric label="Uplift over goods" value={`+${fmt(landed.upliftPct, 1)}%`} note="freight+duty+fees" />
           </div>
           <Card className="text-sm leading-relaxed">
             Goods {money(landed.goods)} + freight {money(lc.freight)} + insurance {money(landed.insurance)} = CIF {money(landed.cif)};
-            duty {money(landed.duty)}; clearance + handling {money(lc.clearance + lc.handling)}.
+            duty {fmt(lc.dutyPct, 1)}% of {landed.dutyBase} ({money(landed.dutyBaseValue)}) = {money(landed.duty)};
+            clearance + handling {money(lc.clearance + lc.handling)}.
             <strong className="text-teal"> Negotiate on landed cost, never on unit price alone.</strong>
           </Card>
         </div>
@@ -359,10 +376,26 @@ export function InventoryView() {
   );
 }
 
+// Each exception is linked to the shipment it puts at risk (EX-219 names
+// SHP-88412 in its detail). Resolving one cuts that shipment's risk score
+// and re-derives its board status + the KPI counts — see calc.ts.
+const EXCEPTION_SHIPMENT: Record<string, string> = {
+  'EX-221': 'SHP-88388', // safety-stock breach -> blank-sailing inbound
+  'EX-220': 'SHP-88374', // supplier OTIF drop -> transshipment lane
+  'EX-219': 'SHP-88412', // customs mismatch, named in the exception
+  'EX-218': 'SHP-88391', // warehouse capacity -> delayed inbound wave
+  'EX-217': 'SHP-88391', // forecast bias -> same delayed inbound
+};
+const LINKED_EXCEPTIONS = EXCEPTIONS.map((e) => ({ ...e, shipmentId: EXCEPTION_SHIPMENT[e.id] }));
+
 export function ControlView() {
   const [resolved, setResolved] = useState<string[]>([]);
   const [filter, setFilter] = useState<'All' | 'At risk' | 'Delayed' | 'On track'>('All');
-  const rows = SHIPMENTS.filter((s) => filter === 'All' || s.status === filter);
+  const board = applyResolvedExceptions(SHIPMENTS, LINKED_EXCEPTIONS, resolved);
+  const kpis = controlKpis(board, LINKED_EXCEPTIONS, resolved);
+  const rows = board.filter((s) => filter === 'All' || s.status === filter);
+  const filterCount = (f: typeof filter) => f === 'All' ? kpis.total
+    : f === 'Delayed' ? kpis.delayed : f === 'At risk' ? kpis.atRisk : kpis.onTrack;
   const otif = 94.2;
   const R = 52; const C = 2 * Math.PI * R;
 
@@ -385,10 +418,12 @@ export function ControlView() {
         </Card>
         <div className="grid gap-4 sm:grid-cols-3 lg:col-span-3">
           <Metric label="Shipments in transit" value="128" note="across 14 lanes" />
-          <Metric label="At risk / delayed" value="17" note="13% of network" accent />
+          <Metric label="At risk / delayed (board)" value={`${kpis.atRiskOrDelayed} of ${kpis.total}`}
+            note={`${fmt(kpis.atRiskOrDelayedPct)}% of board · ${kpis.delayed} delayed, ${kpis.atRisk} at risk, ${kpis.onTrack} on track`} accent />
           <Metric label="Value in transit" value="$6.8M" note="working capital on water" />
           <Metric label="Avg lead time" value="21.4 d" note="−1.8d vs last quarter" />
-          <Metric label="Exceptions open" value={String(EXCEPTIONS.length - resolved.length)} note="resolve from queue →" accent />
+          <Metric label="Exceptions open" value={String(kpis.exceptionsOpen)}
+            note={kpis.exceptionsResolved ? `${kpis.exceptionsResolved} resolved — board updated` : 'resolve from queue →'} accent />
           <Metric label="Perfect order rate" value="91.6%" note="target ≥90%" />
         </div>
       </div>
@@ -396,7 +431,7 @@ export function ControlView() {
       <div className="mt-6 flex flex-wrap gap-2">
         {(['All', 'At risk', 'Delayed', 'On track'] as const).map((f) => (
           <button key={f} onClick={() => setFilter(f)}
-            className={`rounded-full px-4 py-2 text-sm font-bold transition ${filter === f ? 'bg-teal text-cream' : 'border border-sand bg-white text-teal hover:border-amber'}`}>{f}</button>
+            className={`rounded-full px-4 py-2 text-sm font-bold transition ${filter === f ? 'bg-teal text-cream' : 'border border-sand bg-white text-teal hover:border-amber'}`}>{f} ({filterCount(f)})</button>
         ))}
       </div>
 
@@ -410,6 +445,13 @@ export function ControlView() {
                 <th className="px-6 py-3">Value</th><th className="px-6 py-3">Risk</th><th className="px-6 py-3">Status</th>
               </tr></thead>
               <tbody>
+                {rows.length === 0 && (
+                  <tr className="border-t border-sand/70">
+                    <td colSpan={6} className="px-6 py-6 text-center font-bold text-emerald-700">
+                      No shipments {filter.toLowerCase()} — resolving exceptions moved them on.
+                    </td>
+                  </tr>
+                )}
                 {rows.map((s) => (
                   <tr key={s.id} className="border-t border-sand/70 align-top">
                     <td className="px-6 py-3.5"><span className="font-bold text-teal">{s.id}</span><span className="block text-xs text-ink/45">{s.mode}</span></td>
@@ -429,9 +471,12 @@ export function ControlView() {
 
         <Card className="lg:col-span-2">
           <h3 className="font-display text-lg font-bold text-teal">Exception queue</h3>
-          <p className="text-xs font-semibold text-ink/45">Work the queue — resolving updates the board instantly.</p>
+          <p className="text-xs font-semibold text-ink/45">
+            Work the queue — resolving cuts the linked shipment's risk (High −40, Medium −35, Low −20),
+            re-derives its status (≥80 Delayed, ≥40 At risk, else On track) and moves the KPI counts.
+          </p>
           <div className="mt-4 space-y-3">
-            {EXCEPTIONS.map((e) => {
+            {LINKED_EXCEPTIONS.map((e) => {
               const done = resolved.includes(e.id);
               return (
                 <div key={e.id} className={`rounded-2xl px-4 py-3.5 ${done ? 'bg-emerald-50 opacity-70' : 'bg-cream'}`}>
@@ -442,6 +487,12 @@ export function ControlView() {
                       <div>
                         <div className={`text-sm font-bold text-teal ${done ? 'line-through' : ''}`}>{e.title}</div>
                         <div className="text-xs leading-relaxed text-ink/55">{e.detail}</div>
+                        {e.shipmentId && (
+                          <div className="mt-1 text-xs font-extrabold text-ink/45">
+                            Linked: {e.shipmentId} · {board.find((s) => s.id === e.shipmentId)?.status}
+                            {' '}(risk {board.find((s) => s.id === e.shipmentId)?.risk}/100)
+                          </div>
+                        )}
                       </div>
                     </div>
                     {!done && (

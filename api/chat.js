@@ -14,6 +14,13 @@
 
 export const config = { runtime: 'edge' };
 
+// Request guardrails (exported via __internals for tests).
+const MAX_MESSAGES = 12;
+const MAX_MESSAGE_CHARS = 4000;
+const MAX_TOTAL_CHARS = 20000;
+const RATE_LIMIT_MAX = 20;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+
 const SYSTEM_PROMPTS = {
   chat: 'You are ORBIT SCM, a dedicated supply chain expert. Cover planning, sourcing, manufacturing, logistics, warehousing, returns, S&OP/IBP, Incoterms 2020, HS/customs, SAP MM/SD/PP/QM, sustainability and global trade. Be practical, numeric where possible, warm and concise. Use short headings and bullets when helpful.',
   interview: 'You are an SCM interview coach. Run mock Q&A, STAR answer polish, case rounds and JD decoding for supply chain roles. Be direct, no sugarcoating, give model answers after feedback.',
@@ -30,7 +37,7 @@ const OPENAI_PROVIDERS = [
     url: 'https://api.groq.com/openai/v1/chat/completions',
     keyPattern: /^groq(?:_api)?(?:_?key)?_?\d*$/i,
     modelEnv: 'GROQ_MODEL',
-    models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b'],
+    models: ['openai/gpt-oss-20b', 'llama-3.3-70b-versatile'],
     extraHeaders: {},
   },
   {
@@ -39,7 +46,7 @@ const OPENAI_PROVIDERS = [
     url: 'https://api.cerebras.ai/v1/chat/completions',
     keyPattern: /^cerebras(?:_api)?(?:_?key)?_?\d*$/i,
     modelEnv: 'CEREBRAS_MODEL',
-    models: ['llama-3.3-70b', 'llama3.1-8b'],
+    models: ['gpt-oss-120b', 'llama-3.3-70b'],
     extraHeaders: {},
   },
   {
@@ -55,14 +62,13 @@ const OPENAI_PROVIDERS = [
       'deepseek/deepseek-chat-v3-0324:free',
       'deepseek/deepseek-r1:free',
       'qwen/qwen3-235b-a22b:free',
-      'google/gemini-2.0-flash-exp:free',
     ],
     extraHeaders: { 'X-Title': 'ORBIT SCM' },
   },
 ];
 
 const GEMINI_KEY_PATTERN = /^(?:google|gemini)(?:_api)?(?:_?key)?_?\d*$/i;
-const GEMINI_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite'];
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 
 function sseText(text) {
   const chunk = { choices: [{ delta: { content: text } }] };
@@ -95,8 +101,8 @@ function cleanEnv(value) {
 // Ordered by numeric suffix (unnumbered = 1), then name. Each value may
 // itself be a comma-separated list. Duplicates/blanks dropped, never logged.
 // Model-override vars (GROQ_MODEL, GEMINI_MODEL, ...) never match.
-function collectKeys(pattern) {
-  const names = Object.keys(process.env)
+function collectKeys(pattern, env = process.env) {
+  const names = Object.keys(env)
     .filter((name) => pattern.test(name))
     .sort((a, b) => {
       const num = (n) => {
@@ -107,7 +113,7 @@ function collectKeys(pattern) {
     });
   const keys = [];
   for (const name of names) {
-    const value = process.env[name];
+    const value = env[name];
     if (!value) continue;
     for (const part of String(value).split(',')) {
       const key = cleanEnv(part);
@@ -115,6 +121,97 @@ function collectKeys(pattern) {
     }
   }
   return keys;
+}
+
+// Validate + sanitise client messages. Only user/assistant roles are
+// accepted — a client-supplied system/developer/tool message is prompt
+// injection against the server-owned system prompt, so it is rejected
+// (400), not silently dropped. Size caps return 413. Extra fields on a
+// message are stripped so nothing else reaches the upstream provider.
+// Returns { messages } on success or { status, error } on failure.
+function validateMessages(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { status: 400, error: 'messages must be a non-empty array' };
+  }
+  if (raw.length > MAX_MESSAGES) {
+    return { status: 413, error: `Too many messages: max ${MAX_MESSAGES}` };
+  }
+  const messages = [];
+  let totalChars = 0;
+  for (const m of raw) {
+    if (!m || typeof m !== 'object' || (m.role !== 'user' && m.role !== 'assistant')) {
+      return { status: 400, error: 'Only user and assistant roles are allowed' };
+    }
+    if (typeof m.content !== 'string' || m.content.trim() === '') {
+      return { status: 400, error: 'Each message content must be a non-empty string' };
+    }
+    if (m.content.length > MAX_MESSAGE_CHARS) {
+      return { status: 413, error: `Message too long: max ${MAX_MESSAGE_CHARS} characters each` };
+    }
+    totalChars += m.content.length;
+    if (totalChars > MAX_TOTAL_CHARS) {
+      return { status: 413, error: `Messages too long: max ${MAX_TOTAL_CHARS} characters total` };
+    }
+    messages.push({ role: m.role, content: m.content });
+  }
+  return { messages };
+}
+
+// Per-IP fixed-window rate limit, in memory. On Vercel Edge this is
+// per-isolate best effort (a cold start / another isolate resets it) —
+// it blunts casual abuse of the shared provider keys, it is not a
+// distributed quota. IP comes from x-forwarded-for (first entry, set by
+// Vercel's proxy); x-real-ip is the fallback, then a shared bucket.
+const rateLimitStore = new Map();
+
+function getClientIp(req) {
+  const header = (name) => {
+    const h = req?.headers;
+    if (!h) return '';
+    return (typeof h.get === 'function' ? h.get(name) : h[name]) || '';
+  };
+  const forwarded = String(header('x-forwarded-for')).split(',')[0].trim();
+  const ip = forwarded || String(header('x-real-ip')).trim() || 'unknown';
+  return ip.slice(0, 128);
+}
+
+function checkRateLimit(ip, now = Date.now(), store = rateLimitStore) {
+  // Opportunistic sweep so the map cannot grow without bound.
+  if (store.size > 10_000) {
+    for (const [key, entry] of store) {
+      if (now >= entry.resetAt) store.delete(key);
+    }
+  }
+  let entry = store.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    entry = { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
+    store.set(ip, entry);
+  }
+  entry.count += 1;
+  const allowed = entry.count <= RATE_LIMIT_MAX;
+  return {
+    allowed,
+    remaining: Math.max(0, RATE_LIMIT_MAX - entry.count),
+    retryAfterMs: allowed ? 0 : Math.max(0, entry.resetAt - now),
+  };
+}
+
+// Configured providers for GET ?status=1: names + key counts ONLY.
+// Key values never leave the server.
+function providerStatus(env = process.env) {
+  const providers = OPENAI_PROVIDERS.map((p) => ({
+    name: p.name,
+    keyCount: collectKeys(p.keyPattern, env).length,
+  }));
+  providers.push({ name: 'gemini', keyCount: collectKeys(GEMINI_KEY_PATTERN, env).length });
+  return providers.filter((p) => p.keyCount > 0);
+}
+
+function jsonResponse(payload, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extraHeaders },
+  });
 }
 
 // Try one OpenAI-compatible provider across all its keys and models.
@@ -237,16 +334,38 @@ async function tryGemini(messages, system, tried) {
 }
 
 export default async function handler(req) {
+  // Honest UI status: which providers actually have keys configured
+  // (names + counts only, never values). Cheap, so not rate-limited.
+  if (req.method === 'GET') {
+    let status = null;
+    try {
+      status = new URL(req.url).searchParams.get('status');
+    } catch { /* unparseable URL: fall through to 405 */ }
+    if (status === '1') return jsonResponse({ providers: providerStatus() });
+    return jsonResponse({ error: 'POST only (or GET ?status=1)' }, 405, { Allow: 'GET, POST' });
+  }
   if (req.method !== 'POST') {
-    return new Response(JSON.stringify({ error: 'POST only' }), { status: 405 });
+    return jsonResponse({ error: 'POST only' }, 405, { Allow: 'GET, POST' });
+  }
+  const limit = checkRateLimit(getClientIp(req));
+  if (!limit.allowed) {
+    return jsonResponse(
+      { error: `Rate limit exceeded: max ${RATE_LIMIT_MAX} requests per minute` },
+      429,
+      { 'Retry-After': String(Math.max(1, Math.ceil(limit.retryAfterMs / 1000))) },
+    );
   }
   let body;
   try {
     body = await req.json();
   } catch {
-    return new Response(JSON.stringify({ error: 'Bad JSON' }), { status: 400 });
+    return jsonResponse({ error: 'Bad JSON' }, 400);
   }
-  const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
+  const validated = validateMessages(body?.messages);
+  if (!validated.messages) {
+    return jsonResponse({ error: validated.error }, validated.status);
+  }
+  const messages = validated.messages;
   const mode = body.mode || 'chat';
   const system = SYSTEM_PROMPTS[mode] || SYSTEM_PROMPTS.chat;
 
@@ -277,3 +396,20 @@ export default async function handler(req) {
     sseText(`⚠️ All configured AI providers failed. Tried — ${summary}. ${hint} All 23 modules and calculators work without any key.`),
   );
 }
+
+// Internals exported for node --test only; Vercel uses the default export
+// (and `config`) above, so this does not change the deployed handler.
+export const __internals = {
+  validateMessages,
+  checkRateLimit,
+  getClientIp,
+  providerStatus,
+  resetRateLimits: () => rateLimitStore.clear(),
+  limits: { MAX_MESSAGES, MAX_MESSAGE_CHARS, MAX_TOTAL_CHARS, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS },
+  models: {
+    groq: OPENAI_PROVIDERS.find((p) => p.name === 'groq').models,
+    cerebras: OPENAI_PROVIDERS.find((p) => p.name === 'cerebras').models,
+    openrouter: OPENAI_PROVIDERS.find((p) => p.name === 'openrouter').models,
+    gemini: GEMINI_MODELS,
+  },
+};

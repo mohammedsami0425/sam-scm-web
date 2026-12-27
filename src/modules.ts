@@ -10,8 +10,8 @@ export type View =
   | 'demand' | 'mrp' | 'production' | 'quality' | 'maintenance' | 'returns' | 'sustainability'
   | 'risk' | 'finance' | 'masterdata' | 'network' | 'coldchain' | 'lab';
 
-export type Group = 'Command' | 'Plan' | 'Source' | 'Make' | 'Deliver' | 'Return' | 'Intelligence' | 'Innovation Lab';
-export const GROUPS: Group[] = ['Command', 'Plan', 'Source', 'Make', 'Deliver', 'Return', 'Intelligence', 'Innovation Lab'];
+export type Group = 'Command' | 'Plan' | 'Source' | 'Make' | 'Deliver' | 'Return' | 'Intelligence' | 'Concept Lab';
+export const GROUPS: Group[] = ['Command', 'Plan', 'Source', 'Make', 'Deliver', 'Return', 'Intelligence', 'Concept Lab'];
 
 export interface ModuleDef {
   id: View; label: string; icon: any; desc: string; group: Group; keywords: string;
@@ -47,7 +47,7 @@ export const MODULES: ModuleDef[] = [
   { id: 'masterdata', label: 'Master Data', icon: Database, desc: 'Data quality score and golden-record health', group: 'Intelligence', keywords: 'master data quality golden record mdm duplicates' },
   { id: 'knowledge', label: 'Knowledge Base', icon: BookOpen, desc: 'Searchable SCM glossary, 40 terms', group: 'Intelligence', keywords: 'glossary terms definitions learn' },
   { id: 'career', label: 'Career Studio', icon: Briefcase, desc: 'Interview prep, email & resume polish', group: 'Intelligence', keywords: 'interview resume email career' },
-  { id: 'lab', label: 'Innovation Lab', icon: FlaskConical, desc: '50 frontier tools no ERP ships with — all live', group: 'Innovation Lab', keywords: 'innovation lab future ai twin autonomous carbon negotiation auction' },
+  { id: 'lab', label: 'Concept Lab', icon: FlaskConical, desc: '50 concept mock-ups — pilot builds on your data', group: 'Concept Lab', keywords: 'innovation lab future ai twin autonomous carbon negotiation auction' },
 ];
 
 export const moduleById = (id: View) => MODULES.find((m) => m.id === id)!;

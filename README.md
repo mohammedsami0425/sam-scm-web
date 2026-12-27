@@ -17,11 +17,11 @@ Deliver · Return · Intelligence** — with 23 modules:
 - **Return:** Returns & Reverse triage, Sustainability Scope 3 CO₂e
 - **Intelligence:** Analytics & benchmarks, Master Data health, Knowledge
   Base, Career Studio
-- **Innovation Lab:** 50 frontier interactive tools (Intelligence / Operations /
+- **Concept Lab:** 50 interactive concept mock-ups (pilot builds on client data) (Intelligence / Operations /
   Procurement / Finance / Experience / Future) — digital twin, war room,
   autonomous replenishment, carbon-aware routing, self-healing supply chain…
 
-Ctrl+K command palette jumps to any module or Innovation Lab tool. All tools run client-side —
+Ctrl+K command palette jumps to any module or Concept Lab tool. All tools run client-side —
 zero API quota, always on. Demo datasets are clearly labelled sample data.
 Chat streams through a provider chain (Groq → Cerebras → OpenRouter → Gemini)
 via a serverless function, so keys never reach the browser and one provider's
