@@ -66,7 +66,7 @@ export function NumField({ label, value, set, step = 1, suffix }: { label: strin
   return (
     <label className="block">
       <span className="mb-1.5 block text-xs font-extrabold uppercase tracking-wide text-ink/50">{label}</span>
-      <div className="flex items-center gap-2 rounded-2xl border border-sand bg-white/80 px-4 py-3 shadow-inner transition focus-within:border-aurora-violet focus-within:ring-4 focus-within:ring-aurora-violet/15">
+      <div className="flex items-center gap-2 rounded-2xl border border-sand bg-white/80 px-4 py-3 shadow-inner transition focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/15">
         <input type="number" value={value} step={step} onChange={(e) => set(parseFloat(e.target.value) || 0)}
           className="w-full bg-transparent font-bold text-teal outline-none" />
         {suffix && <span className="whitespace-nowrap text-xs font-semibold text-ink/40">{suffix}</span>}
@@ -114,11 +114,11 @@ export function LogoMark({ size = 44 }: { size?: number }) {
   return (
     <span className="relative inline-flex shrink-0 items-center justify-center rounded-2xl bg-aurora shadow-glow" style={{ width: size, height: size }}>
       <svg width={size * 0.78} height={size * 0.78} viewBox="0 0 48 48" fill="none" aria-label="ORBIT SCM logo">
-        <circle cx="24" cy="24" r="7" fill="#070E24" />
+        <circle cx="24" cy="24" r="7" fill="#141C24" />
         <circle cx="24" cy="24" r="3" fill="#fff" />
         <g className="orbit-ring">
-          <ellipse cx="24" cy="24" rx="19" ry="8" stroke="#070E24" strokeWidth="2.4" transform="rotate(-24 24 24)" />
-          <circle cx="41" cy="16" r="3.4" fill="#fff" stroke="#070E24" strokeWidth="1.6" />
+          <ellipse cx="24" cy="24" rx="19" ry="8" stroke="#141C24" strokeWidth="2.4" transform="rotate(-24 24 24)" />
+          <circle cx="41" cy="16" r="3.4" fill="#fff" stroke="#141C24" strokeWidth="1.6" />
         </g>
         <ellipse cx="24" cy="24" rx="19" ry="8" stroke="rgba(255,255,255,.75)" strokeWidth="1.6" transform="rotate(38 24 24)" />
       </svg>

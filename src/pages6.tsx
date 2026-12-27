@@ -316,7 +316,7 @@ export function InnovationLabView({ seed }: { seed?: string }) {
                         next[i] = parseFloat(e.target.value);
                         setVals({ ...vals, [selected.id]: next });
                       }}
-                      className="w-full accent-[#7C5CFF]" />
+                      className="w-full accent-[#5F7186]" />
                   </div>
                 ))}
               </div>

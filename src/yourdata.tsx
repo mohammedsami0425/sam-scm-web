@@ -137,7 +137,7 @@ function analyse(rows: SkuInput[]): SkuResult[] {
     .sort((x, y) => y.annualValue - x.annualValue);
 }
 
-const CLASS_COLORS: Record<string, string> = { A: '#F2A93B', B: '#2DD4BF', C: '#94A3B8' };
+const CLASS_COLORS: Record<string, string> = { A: '#B98A44', B: '#6E9A94', C: '#94A3B8' };
 
 function download(filename: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
@@ -332,7 +332,7 @@ export function YourDataView() {
               <h3 className="mb-4 font-display text-lg font-bold text-teal">Top 10 SKUs by annual value — coloured by ABC class</h3>
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={chartData}>
-                  <CartesianGrid stroke="#F1E2C4" />
+                  <CartesianGrid stroke="#EAE3D3" />
                   <XAxis dataKey="sku" tick={{ fontSize: 11 }} interval={0} angle={-18} textAnchor="end" height={52} />
                   <YAxis tick={{ fontSize: 12 }} tickFormatter={(v: number) => `$${fmt(v / 1000)}k`} />
                   <Tooltip formatter={(v: any) => money(Number(v))} />

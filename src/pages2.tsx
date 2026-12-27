@@ -289,14 +289,14 @@ export function LogisticsView() {
             <h3 className="mb-4 font-display text-lg font-bold text-teal">Cost vs carbon by mode</h3>
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={modes.map((m) => ({ mode: m.mode, cost: Math.round(m.cost), co2: Math.round(m.co2) }))}>
-                <CartesianGrid stroke="#F1E2C4" />
+                <CartesianGrid stroke="#EAE3D3" />
                 <XAxis dataKey="mode" tick={{ fontSize: 12 }} />
                 <YAxis yAxisId="left" tick={{ fontSize: 12 }} tickFormatter={(v: number) => `$${fmt(v / 1000)}k`} />
                 <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend />
-                <RBar yAxisId="left" dataKey="cost" fill="#0E3B39" radius={[8, 8, 0, 0]} name="Est. cost $" />
-                <RBar yAxisId="right" dataKey="co2" fill="#F2A93B" radius={[8, 8, 0, 0]} name="CO₂ kg" />
+                <RBar yAxisId="left" dataKey="cost" fill="#22303E" radius={[8, 8, 0, 0]} name="Est. cost $" />
+                <RBar yAxisId="right" dataKey="co2" fill="#B98A44" radius={[8, 8, 0, 0]} name="CO₂ kg" />
               </BarChart>
             </ResponsiveContainer>
           </Card>

@@ -1,242 +1,416 @@
-import { AlertTriangle, ChevronRight, Clock3, Globe2, Pin, PinOff, Radar, ShieldCheck, Sparkles, TrendingDown, TrendingUp, Zap } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle, ArrowRight, Check, ChevronRight, Clock3, Lightbulb, Pin, PinOff,
+  Radar, RotateCcw, Settings2, Sparkles, TrendingDown, TrendingUp, X,
+} from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { AnimatedValue, Card, SampleNote } from './ui';
 import { EXCEPTIONS, FORECAST, TICKER } from './demo';
-import { GROUPS, MODULES, View, moduleById } from './modules';
+import { MODULES, View, moduleById } from './modules';
+import {
+  CURRENCIES, INDUSTRIES, PRESETS, ROLES, Profile, Role, computeInsights, formatMoney,
+  greetingFor, nextBestActions, savingsTicker,
+} from './personalization';
 
-export type Role = 'Analyst' | 'Manager' | 'Director';
+export type { Role };
 
-const KPIS = [
+const DONE_KEY = 'orbit-scm-actions-done';
+
+const KPIS: { label: string; value: string; usd?: number; delta: string; up: boolean; spark: number[] }[] = [
   { label: 'OTIF', value: '94.2%', delta: '+1.3 pts', up: true, spark: [91, 92, 90.5, 92.8, 93.4, 94.2] },
   { label: 'Fill rate', value: '97.1%', delta: '+0.4 pts', up: true, spark: [96.2, 96.5, 96.1, 96.8, 97, 97.1] },
   { label: 'DIO', value: '48 days', delta: '−4 days', up: true, spark: [56, 54, 53, 51, 50, 48] },
   { label: 'Forecast MAPE', value: '18.6%', delta: '−2.1 pts', up: true, spark: [24, 22.5, 21.8, 20.4, 19.5, 18.6] },
-  { label: 'Freight / unit', value: '$3.84', delta: '+2.0%', up: false, spark: [3.62, 3.66, 3.71, 3.75, 3.8, 3.84] },
+  { label: 'Freight / unit', value: '', usd: 3.84, delta: '+2.0%', up: false, spark: [3.62, 3.66, 3.71, 3.75, 3.8, 3.84] },
   { label: 'CO₂ / shipment', value: '412 kg', delta: '−6.2%', up: true, spark: [462, 455, 448, 436, 424, 412] },
 ];
 
-function greeting() {
-  const h = new Date().getHours();
-  return h < 5 ? 'Burning the midnight oil' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 22 ? 'Good evening' : 'Good night';
+function loadDone(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(DONE_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
-export function OrbitHome({ go, userName, role, setRole, favourites, toggleFavourite, recents }: {
+export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavourite, recents }: {
   go: (v: View, seed?: string) => void;
-  userName: string;
-  role: Role;
-  setRole: (r: Role) => void;
+  profile: Profile;
+  updateProfile: (p: Profile) => void;
   favourites: View[];
   toggleFavourite: (v: View) => void;
   recents: View[];
 }) {
-  const first = userName.split(' ')[0];
-  const focus: Record<Role, string> = {
-    Analyst: 'Your analytical cockpit: forecast quality, inventory maths and KPI depth first.',
-    Manager: 'Your operational cockpit: exceptions, service and team throughput first.',
-    Director: 'Your strategic cockpit: cash, risk and network bets first.',
-  };
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [done, setDone] = useState<string[]>(loadDone);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, []);
 
-  const kpiStrip = (
-    <div key="kpi">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        {KPIS.map((k) => (
-          <div key={k.label} className="glass hover-lift rise rounded-3xl p-4 shadow-cozy">
-            <div className="text-[11px] font-extrabold uppercase tracking-wide text-ink/45">{k.label}</div>
-            <div className="mt-0.5 font-display text-[1.7rem] font-bold leading-none text-teal"><AnimatedValue value={k.value} /></div>
-            <div className={`flex items-center gap-1 text-xs font-extrabold ${k.up ? 'text-emerald-600' : 'text-clay'}`}>
-              {k.up ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{k.delta}
+  const preset = PRESETS[profile.role];
+  const first = (profile.displayName || 'Operator').trim().split(' ')[0];
+  const insights = useMemo(() => computeInsights(profile.currency), [profile.currency]);
+  const actions = useMemo(() => nextBestActions(profile.role, profile.currency), [profile.role, profile.currency]);
+  const ticker = useMemo(() => [...savingsTicker(profile.currency), ...TICKER], [profile.currency]);
+  const orderedKpis = [...KPIS].sort((a, b) => preset.kpiOrder.indexOf(a.label) - preset.kpiOrder.indexOf(b.label));
+  const suggested = preset.suggestedPins.filter((id) => !favourites.includes(id as View)) as View[];
+
+  function toggleDone(id: string) {
+    const next = done.includes(id) ? done.filter((d) => d !== id) : [...done, id];
+    setDone(next);
+    try { localStorage.setItem(DONE_KEY, JSON.stringify(next)); } catch { /* quota */ }
+  }
+
+  const dateLine = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const timeLine = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+  /* ---------- sections (order driven by workspace preset) ---------- */
+
+  const kpiSection = (
+    <section key="kpi" aria-label="Key performance indicators">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+        {orderedKpis.map((k) => (
+          <div key={k.label} className="glass hover-lift rise rounded-2xl p-4">
+            <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink/45">{k.label}</div>
+            <div className="mt-1 font-display text-[1.55rem] font-bold leading-none text-teal">
+              <AnimatedValue value={k.usd != null ? formatMoney(k.usd, profile.currency) : k.value} />
             </div>
-            <div className="mt-1 h-9">
+            <div className={`mt-1.5 flex items-center gap-1 text-xs font-bold ${k.up ? 'text-accent' : 'text-clay'}`}>
+              {k.up ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{k.delta}
+              <span className="font-semibold text-ink/35">vs last cycle</span>
+            </div>
+            <div className="mt-2 h-8">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={k.spark.map((v, i) => ({ i, v }))}>
-                  <Line type="monotone" dataKey="v" stroke="#7C5CFF" strokeWidth={2.5} dot={false} />
+                  <Line type="monotone" dataKey="v" stroke={k.up ? '#2F6F6A' : '#A96A55'} strokeWidth={2} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           </div>
         ))}
       </div>
-      <SampleNote text="Command Center KPIs and trade pulse shown with sample data — connect your ERP/TMS for live values." />
-    </div>
+      <SampleNote text="Live KPI strip shown with sample data — connect your ERP/TMS for live values. Currency uses illustrative static rates." />
+    </section>
   );
 
-  const forecastCard = (
-    <Card key="forecast">
-      <div className="flex items-center justify-between">
-        <h3 className="font-display text-lg font-bold text-teal">Demand outlook</h3>
-        <button onClick={() => go('demand')} className="flex items-center gap-1 text-sm font-extrabold text-aurora-violet">Demand Planning <ChevronRight size={15} /></button>
+  const insightsSection = (
+    <section key="insights" aria-label="Computed insights">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="flex items-center gap-2 font-display text-lg font-bold text-teal">
+          <Lightbulb size={18} className="text-accent" /> Insights for you
+        </h2>
+        <span className="text-xs font-semibold text-ink/40">Computed from sample data</span>
       </div>
-      <ResponsiveContainer width="100%" height={230}>
-        <AreaChart data={FORECAST}>
-          <CartesianGrid stroke="#E3EAF5" />
-          <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-          <YAxis tick={{ fontSize: 12 }} />
-          <Tooltip />
-          <Legend />
-          <Area type="monotone" dataKey="actual" stroke="#101E42" fill="#101E42" fillOpacity={0.10} strokeWidth={2.5} name="Actual (k units)" connectNulls />
-          <Area type="monotone" dataKey="forecast" stroke="#7C5CFF" fill="#7C5CFF" fillOpacity={0.16} strokeWidth={2.5} name="Forecast" />
-        </AreaChart>
-      </ResponsiveContainer>
-    </Card>
-  );
-
-  const exceptionCard = (
-    <Card key="exceptions">
-      <div className="flex items-center justify-between">
-        <h3 className="font-display text-lg font-bold text-teal">Exception queue</h3>
-        <button onClick={() => go('control')} className="flex items-center gap-1 text-sm font-extrabold text-aurora-violet">Control Tower <ChevronRight size={15} /></button>
-      </div>
-      <div className="mt-4 space-y-3">
-        {EXCEPTIONS.slice(0, 4).map((e) => (
-          <div key={e.id} className="flex gap-3 rounded-2xl bg-cream px-4 py-3">
-            <AlertTriangle size={18} className={e.severity === 'High' ? 'shrink-0 text-clay' : 'shrink-0 text-amber'} />
-            <div>
-              <div className="text-sm font-bold text-teal">{e.title}</div>
-              <div className="text-xs leading-relaxed text-ink/55">{e.detail}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </Card>
-  );
-
-  const strategicCard = (
-    <Card key="strategic" className="bg-aurora-soft">
-      <h3 className="font-display text-lg font-bold text-teal">Board lens</h3>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        {[
-          { label: 'Cash-to-cash', value: '33 days', go: 'finance' as View },
-          { label: 'Spend at elevated risk', value: '$29M', go: 'risk' as View },
-          { label: 'Scope 3 footprint', value: '2,554 t', go: 'sustainability' as View },
-        ].map((s) => (
-          <button key={s.label} onClick={() => go(s.go)} className="glass hover-lift rounded-2xl p-4 text-left">
-            <div className="text-[11px] font-extrabold uppercase tracking-wide text-ink/45">{s.label}</div>
-            <div className="mt-1 font-display text-2xl font-bold text-teal">{s.value}</div>
-            <div className="mt-1 flex items-center gap-1 text-xs font-extrabold text-aurora-violet">Open module <ChevronRight size={13} /></div>
+      <div className="grid gap-3 md:grid-cols-3">
+        {insights.map((ins) => (
+          <button key={ins.id} onClick={() => go(ins.target as View)}
+            className="glass hover-lift rise rounded-2xl p-5 text-left">
+            <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+              ins.tone === 'risk' ? 'bg-clay/10 text-clay' : ins.tone === 'watch' ? 'bg-amber/15 text-teal' : 'bg-accent-soft text-accent-deep'}`}>
+              {ins.tone === 'risk' ? 'Act now' : ins.tone === 'watch' ? 'Watch' : 'Healthy'}
+            </span>
+            <span className="mt-2.5 block font-display text-[1.05rem] font-bold leading-snug text-teal">{ins.title}</span>
+            <span className="mt-1 block text-sm font-bold text-accent">{ins.metric}</span>
+            <span className="mt-1.5 block text-sm leading-relaxed text-ink/60">{ins.detail}</span>
+            <span className="mt-3 flex items-center gap-1 text-sm font-bold text-accent">Open module <ArrowRight size={14} /></span>
           </button>
         ))}
       </div>
-      <p className="mt-4 text-sm leading-relaxed text-ink/65">Sample board metrics — the modules behind them are fully interactive.</p>
-    </Card>
+    </section>
   );
 
-  const personalRow = (favourites.length > 0 || recents.length > 0) && (
-    <div key="personal" className="grid gap-6 lg:grid-cols-2">
-      <Card>
-        <h3 className="flex items-center gap-2 font-display text-lg font-bold text-teal"><Pin size={17} className="text-aurora-violet" /> Your pinned tools</h3>
-        {favourites.length === 0
-          ? <p className="mt-3 text-sm text-ink/55">Pin any module below and it lives here — your cockpit, your layout.</p>
-          : <div className="mt-4 flex flex-wrap gap-2">{favourites.map((id) => { const m = moduleById(id); return (
-              <button key={id} onClick={() => go(id)} className="flex items-center gap-2 rounded-full bg-aurora px-4 py-2 text-sm font-extrabold text-white shadow-glow transition hover:opacity-90">
-                <m.icon size={15} /> {m.label}
-              </button>); })}</div>}
+  const actionsSection = (
+    <section key="actions" aria-label="Next best actions and your tools" className="grid gap-4 lg:grid-cols-5">
+      <Card className="lg:col-span-3 !p-5 sm:!p-6">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-display text-lg font-bold text-teal">Next best actions</h2>
+          <span className="text-xs font-semibold text-ink/40">{done.filter((d) => actions.some((a) => a.id === d)).length}/{actions.length} done · ranked for {profile.role}</span>
+        </div>
+        <ol className="mt-3 divide-y divide-sand/80">
+          {actions.map((a, i) => {
+            const isDone = done.includes(a.id);
+            return (
+              <li key={a.id} className="flex items-start gap-3 py-3">
+                <button onClick={() => toggleDone(a.id)} aria-label={isDone ? `Reopen: ${a.title}` : `Mark done: ${a.title}`}
+                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition ${
+                    isDone ? 'border-accent bg-accent text-white' : 'border-sand bg-white text-ink/40 hover:border-accent hover:text-accent'}`}>
+                  {isDone ? <Check size={13} /> : i + 1}
+                </button>
+                <button onClick={() => go(a.target as View)} className="min-w-0 flex-1 text-left">
+                  <span className={`block text-[15px] font-bold leading-snug ${isDone ? 'text-ink/40 line-through' : 'text-teal'}`}>{a.title}</span>
+                  <span className="mt-0.5 block text-sm leading-relaxed text-ink/55">{a.detail}</span>
+                  <span className="mt-1 flex flex-wrap gap-x-3 text-xs font-bold text-accent">
+                    <span>{a.impact}</span>
+                    <span className="flex items-center gap-1 font-semibold text-ink/40"><Clock3 size={12} /> ~{a.minutes} min</span>
+                  </span>
+                </button>
+                <ChevronRight size={16} className="mt-1 shrink-0 text-ink/30" />
+              </li>
+            );
+          })}
+        </ol>
+        <SampleNote text="Actions derived from the sample exception queue." />
       </Card>
-      <Card>
-        <h3 className="flex items-center gap-2 font-display text-lg font-bold text-teal"><Clock3 size={17} className="text-aurora-teal" /> Jump back in</h3>
-        {recents.length === 0
-          ? <p className="mt-3 text-sm text-ink/55">Recently opened modules will appear here for one-tap return.</p>
-          : <div className="mt-4 flex flex-wrap gap-2">{recents.map((id) => { const m = moduleById(id); return (
-              <button key={id} onClick={() => go(id)} className="flex items-center gap-2 rounded-full border border-sand bg-white px-4 py-2 text-sm font-extrabold text-teal transition hover:border-aurora-violet">
-                <m.icon size={15} /> {m.label}
-              </button>); })}</div>}
-      </Card>
-    </div>
+
+      <div className="space-y-4 lg:col-span-2">
+        <Card className="!p-5 sm:!p-6">
+          <h2 className="flex items-center gap-2 font-display text-lg font-bold text-teal">
+            <Pin size={17} className="text-accent" /> Pinned tools
+          </h2>
+          {favourites.length === 0 ? (
+            <>
+              <p className="mt-2 text-sm leading-relaxed text-ink/55">
+                Nothing pinned yet. Suggested for a {profile.role} workspace:
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {suggested.map((id) => { const m = moduleById(id); return (
+                  <span key={id} className="flex items-center overflow-hidden rounded-full border border-sand bg-white text-sm font-bold text-teal">
+                    <button onClick={() => go(id)} className="flex items-center gap-1.5 py-1.5 pl-3.5 pr-2 hover:text-accent"><m.icon size={14} /> {m.label}</button>
+                    <button onClick={() => toggleFavourite(id)} aria-label={`Pin ${m.label}`} className="border-l border-sand px-2 py-1.5 text-ink/40 hover:text-accent"><Pin size={13} /></button>
+                  </span>); })}
+              </div>
+            </>
+          ) : (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {favourites.map((id) => { const m = moduleById(id); return (
+                <button key={id} onClick={() => go(id)}
+                  className="flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-sm font-bold text-white transition hover:bg-accent-deep">
+                  <m.icon size={14} /> {m.label}
+                </button>); })}
+            </div>
+          )}
+        </Card>
+        <Card className="!p-5 sm:!p-6">
+          <h2 className="flex items-center gap-2 font-display text-lg font-bold text-teal">
+            <Clock3 size={17} className="text-accent" /> Recent
+          </h2>
+          {recents.length === 0
+            ? <p className="mt-2 text-sm text-ink/55">Modules you open will appear here for one-tap return.</p>
+            : <div className="mt-3 flex flex-wrap gap-2">{recents.map((id) => { const m = moduleById(id); return (
+                <button key={id} onClick={() => go(id)}
+                  className="flex items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 py-1.5 text-sm font-bold text-teal transition hover:border-accent hover:text-accent">
+                  <m.icon size={14} /> {m.label}
+                </button>); })}</div>}
+        </Card>
+      </div>
+    </section>
   );
 
-  const widgets: Record<Role, JSX.Element[]> = {
-    Analyst: [kpiStrip, <div key="row" className="grid gap-6 lg:grid-cols-5"><div className="lg:col-span-3">{forecastCard}</div><div className="lg:col-span-2">{exceptionCard}</div></div>],
-    Manager: [<div key="row" className="grid gap-6 lg:grid-cols-5"><div className="lg:col-span-2">{exceptionCard}</div><div className="lg:col-span-3">{forecastCard}</div></div>, kpiStrip],
-    Director: [strategicCard, kpiStrip, <div key="row" className="grid gap-6 lg:grid-cols-5"><div className="lg:col-span-3">{forecastCard}</div><div className="lg:col-span-2">{exceptionCard}</div></div>],
+  const chartsSection = (
+    <section key="charts" aria-label="Demand outlook and exceptions" className="grid gap-4 lg:grid-cols-5">
+      <Card className="lg:col-span-3 !p-5 sm:!p-6">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-lg font-bold text-teal">Demand outlook</h2>
+          <button onClick={() => go('demand')} className="flex items-center gap-1 text-sm font-bold text-accent">Demand Planning <ChevronRight size={15} /></button>
+        </div>
+        <ResponsiveContainer width="100%" height={220}>
+          <AreaChart data={FORECAST}>
+            <CartesianGrid stroke="#E4E7EB" />
+            <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+            <YAxis tick={{ fontSize: 12 }} />
+            <Tooltip />
+            <Legend />
+            <Area type="monotone" dataKey="actual" stroke="#22303E" fill="#22303E" fillOpacity={0.08} strokeWidth={2} name="Actual (k units)" connectNulls />
+            <Area type="monotone" dataKey="forecast" stroke="#2F6F6A" fill="#2F6F6A" fillOpacity={0.14} strokeWidth={2} name="Forecast" />
+          </AreaChart>
+        </ResponsiveContainer>
+      </Card>
+      <Card className="lg:col-span-2 !p-5 sm:!p-6">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-lg font-bold text-teal">Exception queue</h2>
+          <button onClick={() => go('control')} className="flex items-center gap-1 text-sm font-bold text-accent">Control Tower <ChevronRight size={15} /></button>
+        </div>
+        <div className="mt-3 space-y-2">
+          {EXCEPTIONS.slice(0, 4).map((e) => (
+            <div key={e.id} className="flex gap-3 rounded-xl bg-cream px-3.5 py-2.5">
+              <AlertTriangle size={16} className={e.severity === 'High' ? 'mt-0.5 shrink-0 text-clay' : 'mt-0.5 shrink-0 text-amber'} />
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-teal">{e.title}</div>
+                <div className="text-xs leading-relaxed text-ink/55">{e.detail}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </section>
+  );
+
+  const boardSection = (
+    <section key="board" aria-label="Board lens">
+      <Card className="!p-5 sm:!p-6">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-display text-lg font-bold text-teal">Board lens</h2>
+          <span className="text-xs font-semibold text-ink/40">Sample board metrics · {profile.currency}</span>
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          {[
+            { label: 'Cash-to-cash', value: '33 days', target: 'finance' as View },
+            { label: 'Spend at elevated risk', value: formatMoney(29_000_000, profile.currency, { compact: true }), target: 'risk' as View },
+            { label: 'Scope 3 footprint', value: '2,554 t CO₂e', target: 'sustainability' as View },
+          ].map((s) => (
+            <button key={s.label} onClick={() => go(s.target)} className="hover-lift rounded-2xl border border-sand bg-white p-4 text-left">
+              <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink/45">{s.label}</div>
+              <div className="mt-1 font-display text-2xl font-bold text-teal"><AnimatedValue value={s.value} /></div>
+              <div className="mt-1 flex items-center gap-1 text-xs font-bold text-accent">Open module <ChevronRight size={13} /></div>
+            </button>
+          ))}
+        </div>
+      </Card>
+    </section>
+  );
+
+  const sections: Record<string, JSX.Element> = {
+    kpi: kpiSection, insights: insightsSection, actions: actionsSection,
+    charts: chartsSection, board: boardSection,
   };
+
+  const inputCls = 'w-full rounded-xl border border-sand bg-white px-3.5 py-2.5 text-sm font-semibold text-ink outline-none focus:border-accent';
+  const labelCls = 'mb-1.5 block text-[11px] font-bold uppercase tracking-[0.12em] text-ink/45';
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="overflow-hidden border-b border-teal-deep bg-teal-deep py-2 text-cream">
-        <div className="ticker-track flex w-max gap-10 whitespace-nowrap px-4 text-xs font-bold">
-          {[...TICKER, ...TICKER].map((t, i) => (
-            <span key={i} className="flex items-center gap-2"><Globe2 size={13} className="text-aurora-teal" />{t}</span>
+      {/* Savings / ROI + trade ticker */}
+      <div className="overflow-hidden border-b border-teal-deep bg-teal-deep py-1.5 text-cream" aria-label="Savings and market ticker (sample data)">
+        <div className="ticker-track flex w-max gap-10 whitespace-nowrap px-4 text-xs font-semibold">
+          {[...ticker, ...ticker].map((t, i) => (
+            <span key={i} className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent-soft/80" />{t}
+            </span>
           ))}
         </div>
       </div>
 
       <div className="px-4 py-6 sm:px-8 sm:py-8">
         <div className="mx-auto max-w-6xl">
-          <div className="rise gold-ring relative overflow-hidden rounded-[2.25rem] bg-teal-deep px-6 py-12 shadow-lift sm:px-12 sm:py-16">
-            <div className="hero-grid pointer-events-none absolute inset-0" />
-            <div className="aurora-orb absolute -right-20 -top-24 h-80 w-80 rounded-full bg-aurora-violet/40 blur-3xl" />
-            <div className="aurora-orb absolute -bottom-28 right-44 h-72 w-72 rounded-full bg-aurora-teal/30 blur-3xl" style={{ animationDelay: '-6s' }} />
-            <div className="aurora-orb absolute left-1/3 top-0 h-44 w-44 rounded-full bg-amber/25 blur-3xl" style={{ animationDelay: '-11s' }} />
-            <svg aria-hidden className="pointer-events-none absolute -right-16 top-1/2 hidden -translate-y-1/2 opacity-25 lg:block" width="460" height="460" viewBox="0 0 460 460" fill="none">
-              <circle cx="230" cy="230" r="54" stroke="url(#hg)" strokeWidth="1.5" />
-              <ellipse cx="230" cy="230" rx="190" ry="78" stroke="url(#hg)" strokeWidth="1.5" transform="rotate(-24 230 230)" />
-              <ellipse cx="230" cy="230" rx="190" ry="78" stroke="rgba(255,255,255,.5)" strokeWidth="1" transform="rotate(38 230 230)" />
-              <circle cx="392" cy="148" r="7" fill="#F5A524" />
-              <circle cx="96" cy="330" r="5" fill="#14D3C5" />
-              <defs><linearGradient id="hg" x1="0" y1="0" x2="460" y2="460"><stop stopColor="#14D3C5" /><stop offset=".55" stopColor="#7C5CFF" /><stop offset="1" stopColor="#F5A524" /></linearGradient></defs>
-            </svg>
-            <div className="relative">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.25em] text-aurora-teal">
-                  <span className="pulse-dot h-2 w-2 rounded-full bg-emerald-400" /> ORBIT SCM · The Supply Chain Operating System
-                </div>
-                <div className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white/5 p-1.5">
-                  {(['Analyst', 'Manager', 'Director'] as Role[]).map((r) => (
-                    <button key={r} onClick={() => setRole(r)}
-                      className={`rounded-full px-4 py-1.5 text-xs font-extrabold transition ${role === r ? 'bg-aurora text-white shadow-glow' : 'text-cream/70 hover:text-cream'}`}>{r}</button>
+          {/* Command deck header — compact, personal, no hero card */}
+          <header className="rise">
+            <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+              <div className="min-w-0">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-ink/40">
+                  {dateLine} · {timeLine} · {preset.focus}
+                </p>
+                <h1 className="mt-1.5 font-display text-[2rem] font-bold leading-tight text-teal sm:text-4xl">
+                  {greetingFor(now)}, {first}.
+                </h1>
+                <p className="mt-1.5 max-w-xl text-[15px] leading-relaxed text-ink/60">
+                  {preset.tagline} {profile.industry !== 'General' ? `Tuned for ${profile.industry}, figures in ${profile.currency}.` : `Figures in ${profile.currency}.`}
+                </p>
+              </div>
+              <div className="flex flex-col items-start gap-2.5 sm:items-end">
+                <div className="flex items-center gap-1 rounded-full border border-sand bg-white p-1" role="tablist" aria-label="Workspace preset">
+                  {ROLES.map((r) => (
+                    <button key={r} role="tab" aria-selected={profile.role === r}
+                      onClick={() => updateProfile({ ...profile, role: r })}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${profile.role === r ? 'bg-teal text-cream' : 'text-ink/55 hover:text-teal'}`}>
+                      {r}
+                    </button>
                   ))}
                 </div>
-              </div>
-              <h1 className="mt-5 max-w-3xl font-display text-5xl font-bold leading-[1.02] text-cream sm:text-6xl">
-                {greeting()}, <span className="aurora-text">{first}</span>.
-              </h1>
-              <p className="mt-4 max-w-2xl text-lg leading-relaxed text-cream/80 sm:text-xl">
-                {focus[role]} Plan, source, make, deliver, return — every discipline in one orbit.
-              </p>
-              <div className="mt-7 flex flex-wrap gap-3">
-                <button onClick={() => go('copilot')} className="flex items-center gap-2 rounded-full bg-aurora px-6 py-3 font-extrabold text-white shadow-glow transition hover:opacity-90">
-                  <Sparkles size={18} /> Ask the Copilot
-                </button>
-                <button onClick={() => go('control')} className="flex items-center gap-2 rounded-full border border-cream/40 px-6 py-3 font-extrabold text-cream transition hover:bg-cream/10">
-                  <Radar size={18} /> Open Control Tower
-                </button>
-              </div>
-              <div className="mt-7 flex flex-wrap gap-2.5 text-xs font-extrabold">
-                <span className="flex items-center gap-1.5 rounded-full bg-cream/10 px-3.5 py-1.5 text-cream"><Zap size={13} className="text-amber" /> Multi-engine AI, auto-failover</span>
-                <span className="flex items-center gap-1.5 rounded-full bg-cream/10 px-3.5 py-1.5 text-cream"><ShieldCheck size={13} className="text-aurora-teal" /> 25 modules + 50 lab tools · always on</span>
-                <span className="flex items-center gap-1.5 rounded-full bg-cream/10 px-3.5 py-1.5 text-cream"><Globe2 size={13} className="text-aurora-violet" /> Press Ctrl+K — jump anywhere</span>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => go('copilot')} className="flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-sm font-bold text-white transition hover:bg-accent-deep">
+                    <Sparkles size={15} /> Ask the Copilot
+                  </button>
+                  <button onClick={() => go('control')} className="flex items-center gap-1.5 rounded-full border border-sand bg-white px-4 py-2 text-sm font-bold text-teal transition hover:border-accent hover:text-accent">
+                    <Radar size={15} /> Control Tower
+                  </button>
+                  <button onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}
+                    className={`flex items-center gap-1.5 rounded-full border px-4 py-2 text-sm font-bold transition ${settingsOpen ? 'border-accent bg-accent-soft text-accent-deep' : 'border-sand bg-white text-teal hover:border-accent hover:text-accent'}`}>
+                    <Settings2 size={15} /> Personalise
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="mt-8 space-y-6">
-            {personalRow}
-            {widgets[role]}
-          </div>
-
-          {GROUPS.filter((g) => g !== 'Command').map((group) => (
-            <div key={group} className="mt-10">
-              <h2 className="text-xs font-extrabold uppercase tracking-[0.2em] text-aurora-violet">{group}</h2>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {MODULES.filter((m) => m.group === group).map((m) => {
-                  const pinned = favourites.includes(m.id);
-                  return (
-                    <div key={m.id} className="glass hover-lift rise group relative rounded-3xl p-6 shadow-cozy">
-                      <button onClick={() => toggleFavourite(m.id)} title={pinned ? 'Unpin' : 'Pin to your cockpit'} aria-label={`${pinned ? 'Unpin' : 'Pin'} ${m.label}`}
-                        className={`absolute right-4 top-4 rounded-full p-2 transition ${pinned ? 'bg-aurora text-white' : 'text-ink/30 hover:bg-cream hover:text-aurora-violet'}`}>
-                        {pinned ? <Pin size={15} /> : <PinOff size={15} />}
+            {settingsOpen && (
+              <div className="glass rise mt-5 rounded-2xl p-5 sm:p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-teal">Your workspace</h2>
+                    <p className="mt-0.5 text-sm text-ink/55">Saved on this device. Presets reorder this deck, KPI priority and the module directory; currency reformats money figures.</p>
+                  </div>
+                  <button onClick={() => setSettingsOpen(false)} aria-label="Close personalisation" className="rounded-full p-1.5 text-ink/40 hover:bg-cream hover:text-teal"><X size={17} /></button>
+                </div>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="block">
+                    <span className={labelCls}>Display name</span>
+                    <input className={inputCls} value={profile.displayName} maxLength={60}
+                      onChange={(e) => updateProfile({ ...profile, displayName: e.target.value })}
+                      placeholder="Your name" autoComplete="name" />
+                  </label>
+                  <label className="block">
+                    <span className={labelCls}>Role / workspace preset</span>
+                    <select className={inputCls} value={profile.role}
+                      onChange={(e) => updateProfile({ ...profile, role: e.target.value as Role })}>
+                      {ROLES.map((r) => <option key={r} value={r}>{r} — {PRESETS[r].focus}</option>)}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={labelCls}>Industry</span>
+                    <select className={inputCls} value={profile.industry}
+                      onChange={(e) => updateProfile({ ...profile, industry: e.target.value as Profile['industry'] })}>
+                      {INDUSTRIES.map((i) => <option key={i} value={i}>{i}</option>)}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={labelCls}>Currency</span>
+                    <select className={inputCls} value={profile.currency}
+                      onChange={(e) => updateProfile({ ...profile, currency: e.target.value as Profile['currency'] })}>
+                      {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap gap-2">
+                    {ROLES.map((r) => (
+                      <button key={r} onClick={() => updateProfile({ ...profile, role: r })}
+                        className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${profile.role === r ? 'border-accent bg-accent-soft text-accent-deep' : 'border-sand bg-white text-ink/55 hover:border-accent hover:text-accent'}`}>
+                        {r} preset
                       </button>
-                      <button onClick={() => go(m.id)} className="block w-full text-left">
-                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-aurora-soft text-teal transition group-hover:bg-aurora group-hover:text-white"><m.icon size={24} /></div>
-                        <h3 className="mt-4 font-display text-xl font-bold text-teal">{m.label}</h3>
-                        <p className="mt-1 text-sm leading-relaxed text-ink/60">{m.desc}</p>
-                        <span className="mt-4 flex items-center gap-1 text-sm font-extrabold text-aurora-violet">Open <ChevronRight size={16} className="transition group-hover:translate-x-1" /></span>
-                      </button>
-                    </div>
-                  );
-                })}
+                    ))}
+                  </div>
+                  <button onClick={() => updateProfile({ displayName: profile.displayName, role: 'Manager', industry: 'General', currency: 'USD' })}
+                    className="ml-auto flex items-center gap-1.5 text-xs font-bold text-ink/45 hover:text-clay">
+                    <RotateCcw size={13} /> Reset workspace
+                  </button>
+                </div>
               </div>
+            )}
+          </header>
+
+          <div className="mt-7 space-y-7">
+            {preset.sectionOrder.map((s) => sections[s])}
+          </div>
+
+          {/* Module directory, group order follows the preset */}
+          <div className="mt-10 border-t border-sand pt-8">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="font-display text-xl font-bold text-teal">All modules</h2>
+              <span className="text-xs font-semibold text-ink/40">25 modules + 50 concept tools · Ctrl+K to jump</span>
             </div>
-          ))}
+            {preset.groupOrder.map((group) => (
+              <div key={group} className="mt-7">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40">{group}</h3>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {MODULES.filter((m) => m.group === group).map((m) => {
+                    const pinned = favourites.includes(m.id);
+                    return (
+                      <div key={m.id} className="glass hover-lift group relative rounded-2xl p-5">
+                        <button onClick={() => toggleFavourite(m.id)} title={pinned ? 'Unpin' : 'Pin to your deck'}
+                          aria-label={`${pinned ? 'Unpin' : 'Pin'} ${m.label}`}
+                          className={`absolute right-3.5 top-3.5 rounded-full p-1.5 transition ${pinned ? 'bg-accent text-white' : 'text-ink/30 hover:bg-cream hover:text-accent'}`}>
+                          {pinned ? <Pin size={14} /> : <PinOff size={14} />}
+                        </button>
+                        <button onClick={() => go(m.id)} className="block w-full text-left">
+                          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft text-accent-deep transition group-hover:bg-accent group-hover:text-white"><m.icon size={20} /></span>
+                          <span className="mt-3 block font-display text-[1.05rem] font-bold text-teal">{m.label}</span>
+                          <span className="mt-0.5 block text-sm leading-relaxed text-ink/55">{m.desc}</span>
+                          <span className="mt-2.5 flex items-center gap-1 text-sm font-bold text-accent">Open <ChevronRight size={15} className="transition group-hover:translate-x-0.5" /></span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

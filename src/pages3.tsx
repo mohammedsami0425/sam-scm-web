@@ -33,13 +33,13 @@ export function SopView() {
         </div>
         <ResponsiveContainer width="100%" height={260}>
           <AreaChart data={FORECAST}>
-            <CartesianGrid stroke="#F1E2C4" />
+            <CartesianGrid stroke="#EAE3D3" />
             <XAxis dataKey="month" tick={{ fontSize: 12 }} />
             <YAxis tick={{ fontSize: 12 }} />
             <Tooltip />
             <Legend />
-            <Area type="monotone" dataKey="actual" stroke="#0E3B39" fill="#0E3B39" fillOpacity={0.12} strokeWidth={2.5} name="Actual" connectNulls />
-            <Area type="monotone" dataKey="forecast" stroke="#F2A93B" fill="#F2A93B" fillOpacity={0.15} strokeWidth={2.5} name="Forecast" />
+            <Area type="monotone" dataKey="actual" stroke="#22303E" fill="#22303E" fillOpacity={0.12} strokeWidth={2.5} name="Actual" connectNulls />
+            <Area type="monotone" dataKey="forecast" stroke="#B98A44" fill="#B98A44" fillOpacity={0.15} strokeWidth={2.5} name="Forecast" />
           </AreaChart>
         </ResponsiveContainer>
       </Card>
@@ -85,13 +85,13 @@ export function SopView() {
           <h3 className="font-display text-lg font-bold text-teal">Demand vs supply by month (k units)</h3>
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={scenario}>
-              <CartesianGrid stroke="#F1E2C4" />
+              <CartesianGrid stroke="#EAE3D3" />
               <XAxis dataKey="month" tick={{ fontSize: 12 }} />
               <YAxis tick={{ fontSize: 12 }} />
               <Tooltip />
               <Legend />
-              <RBar dataKey="demand" fill="#C96F4A" radius={[8, 8, 0, 0]} name="Demand" />
-              <RBar dataKey="supply" fill="#0E3B39" radius={[8, 8, 0, 0]} name="Supply" />
+              <RBar dataKey="demand" fill="#A96A55" radius={[8, 8, 0, 0]} name="Demand" />
+              <RBar dataKey="supply" fill="#22303E" radius={[8, 8, 0, 0]} name="Supply" />
             </BarChart>
           </ResponsiveContainer>
           <div className="mt-2 grid grid-cols-4 gap-3 text-center">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator, ChevronDown, ChevronRight, CornerDownLeft, Globe2, LogOut, Menu, Pin, Search, Sparkles, X, Zap } from 'lucide-react';
+import { Calculator, ChevronDown, ChevronRight, Clock3, CornerDownLeft, Globe2, LogOut, Menu, Pin, Search, Sparkles, X, Zap } from 'lucide-react';
 import { LoginPage, loadSession, clearSession, SessionUser } from './auth';
 import { InventoryView, ControlView } from './pages1';
 import { ProcurementView, LogisticsView, WarehouseView } from './pages2';
@@ -8,7 +8,8 @@ import {
   DemandView, MrpView, ProductionView, QualityView, MaintenanceView, ReturnsView,
   SustainabilityView, RiskView, FinanceView, MasterDataView, NetworkView, ColdChainView,
 } from './pages4';
-import { OrbitHome, Role } from './pages5';
+import { OrbitHome } from './pages5';
+import { Profile, Role, loadProfile, saveProfile } from './personalization';
 import { InnovationLabView, LAB_TOOLS } from './pages6';
 import { YourDataView } from './yourdata';
 import { WarRoomView } from './warroom';
@@ -96,10 +97,15 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
-  const [role, setRoleState] = useState<Role>(() => (localStorage.getItem(ROLE_KEY) as Role) || 'Manager');
+  const [profile, setProfile] = useState<Profile>(() => loadProfile('', ((localStorage.getItem(ROLE_KEY) as Role) || 'Manager')));
+  const role = profile.role;
   const [favourites, setFavourites] = useState<View[]>(() => loadList<View>(FAV_KEY));
   const [recents, setRecents] = useState<View[]>(() => loadList<View>(RECENT_KEY));
   const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (user && !profile.displayName) updateProfile({ ...profile, displayName: user.name });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
   const recentsRef = useRef<View[]>(recents);
 
   function recordRecent(v: View) {
@@ -165,8 +171,19 @@ export default function App() {
       .map((m) => ({ key: m.id, view: m.id as View, seed: undefined as string | undefined, label: m.label, desc: m.desc, group: m.group as string, icon: m.icon }));
     const lab = !q ? [] : LAB_TOOLS.filter((t) => `${t.name} ${t.desc} ${t.group} concept lab innovation lab`.toLowerCase().includes(q))
       .map((t) => ({ key: `lab-${t.id}`, view: 'lab' as View, seed: t.id as string | undefined, label: t.name, desc: t.desc, group: `Concept Lab · ${t.group}`, icon: moduleById('lab').icon }));
+    if (!q) {
+      // Empty query: pinned first, then recent, then the rest — search
+      // opens on *your* tools, not the full directory.
+      const rank = (id: string) => {
+        const f = favourites.indexOf(id as View);
+        if (f >= 0) return f;
+        const r = recents.indexOf(id as View);
+        return r >= 0 ? 100 + r : 200;
+      };
+      return [...mods].sort((a, b) => rank(a.key) - rank(b.key)).slice(0, 9);
+    }
     return [...mods, ...lab].slice(0, 9);
-  }, [query]);
+  }, [query, favourites, recents]);
 
   if (!user) return <LoginPage onLogin={setUser} />;
 
@@ -203,7 +220,11 @@ export default function App() {
     go('copilot', prompt);
   }
 
-  function setRole(r: Role) { setRoleState(r); localStorage.setItem(ROLE_KEY, r); }
+  function updateProfile(next: Profile) {
+    setProfile(next);
+    saveProfile(next);
+    try { localStorage.setItem(ROLE_KEY, next.role); } catch { /* quota */ }
+  }
 
   function toggleFavourite(v: View) {
     const next = favourites.includes(v) ? favourites.filter((f) => f !== v) : [...favourites, v].slice(-8);
@@ -226,28 +247,50 @@ export default function App() {
         <button aria-label="Close navigation" onClick={() => setDrawerOpen(false)}
           className="fixed inset-0 z-30 bg-teal-deep/60 backdrop-blur-sm md:hidden" />
       )}
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col overflow-hidden border-r border-white/10 bg-gradient-to-b from-teal-deep via-[#0A1738] to-teal-deep text-cream shadow-lift transition-transform duration-300 md:static md:z-auto md:max-w-none md:translate-x-0 md:shadow-none ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col overflow-hidden border-r border-white/10 bg-teal-deep text-cream shadow-lift transition-transform duration-300 md:static md:z-auto md:max-w-none md:translate-x-0 md:shadow-none ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <button onClick={() => setDrawerOpen(false)} aria-label="Close navigation"
           className="absolute right-4 top-6 z-10 rounded-xl p-2 text-cream/70 transition hover:bg-white/10 hover:text-cream md:hidden">
           <X size={19} />
         </button>
-        <div className="pointer-events-none absolute -left-24 -top-24 h-64 w-64 rounded-full bg-aurora-violet/25 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-28 -right-16 h-64 w-64 rounded-full bg-aurora-teal/20 blur-3xl" />
         <button onClick={() => go('home')} className="relative flex items-center gap-3 px-6 pb-2 pt-7 text-left">
           <LogoMark size={46} />
           <span>
-            <span className="block font-display text-2xl font-bold leading-none tracking-wide">ORBIT <span className="aurora-text">SCM</span></span>
+            <span className="block font-display text-2xl font-bold leading-none tracking-wide">ORBIT SCM</span>
             <span className="mt-1 block text-[10px] font-bold uppercase tracking-[0.18em] text-cream/55">The Supply Chain Operating System</span>
           </span>
         </button>
 
         <button onClick={() => { setPaletteOpen(true); setQuery(''); }}
-          className="relative mx-4 mt-4 flex items-center gap-2.5 rounded-2xl border border-white/12 bg-white/5 px-4 py-3 text-sm font-semibold text-cream/60 transition hover:border-aurora-teal/50 hover:text-cream">
-          <Search size={16} /> Jump to any module…
-          <span className="ml-auto rounded-md border border-white/20 px-1.5 py-0.5 text-[10px] font-extrabold text-cream/60">Ctrl K</span>
+          className="relative mx-4 mt-5 flex items-center gap-2.5 rounded-xl border border-white/20 bg-white/10 px-4 py-3.5 text-sm font-semibold text-cream/70 shadow-inner transition hover:border-accent-soft/60 hover:bg-white/15 hover:text-cream">
+          <Search size={17} className="shrink-0 text-accent-soft" /> <span className="truncate whitespace-nowrap text-left">Search modules &amp; tools…</span>
+          <span className="ml-auto shrink-0 whitespace-nowrap rounded-md border border-white/20 px-1.5 py-0.5 text-[10px] font-extrabold text-cream/60">Ctrl K</span>
         </button>
 
-        <nav className="relative mt-3 flex-1 overflow-y-auto px-4 pb-4">
+        <nav className="relative mt-2 flex-1 overflow-y-auto px-4 pb-4">
+          {(favourites.length > 0 || recents.length > 0) && (
+            <div className="mt-3 space-y-4 border-b border-white/10 pb-4">
+              {favourites.length > 0 && (
+                <div>
+                  <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-cream/45"><Pin size={11} /> Pinned</div>
+                  {favourites.map((id) => { const m = moduleById(id); return (
+                    <button key={id} onClick={() => go(id)}
+                      className={`mb-0.5 flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-bold transition ${view === id ? 'bg-white/12 text-white' : 'text-cream/85 hover:bg-white/10 hover:text-cream'}`}>
+                      <m.icon size={16} className="shrink-0 text-accent-soft" /><span className="flex-1 text-left">{m.label}</span>
+                    </button>); })}
+                </div>
+              )}
+              {recents.length > 0 && (
+                <div>
+                  <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-cream/45"><Clock3 size={11} /> Recent</div>
+                  {recents.slice(0, 4).map((id) => { const m = moduleById(id); return (
+                    <button key={id} onClick={() => go(id)}
+                      className={`mb-0.5 flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${view === id ? 'bg-white/12 text-white' : 'text-cream/70 hover:bg-white/10 hover:text-cream'}`}>
+                      <m.icon size={16} className="shrink-0" /><span className="flex-1 text-left">{m.label}</span>
+                    </button>); })}
+                </div>
+              )}
+            </div>
+          )}
           {GROUPS.map((group) => {
             const isCollapsed = collapsed.includes(group);
             return (
@@ -259,10 +302,10 @@ export default function App() {
                 </button>
                 {!isCollapsed && MODULES.filter((m) => m.group === group).map((m) => (
                   <button key={m.id} onClick={() => go(m.id)}
-                    className={`group relative mb-0.5 flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold transition ${view === m.id ? 'bg-aurora text-white shadow-glow' : 'text-cream/80 hover:translate-x-1 hover:bg-white/10 hover:text-cream'}`}>
+                    className={`group relative mb-0.5 flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-bold transition ${view === m.id ? 'bg-white/12 text-white shadow-[inset_2px_0_0_#6E9A94]' : 'text-cream/75 hover:bg-white/10 hover:text-cream'}`}>
                     <m.icon size={17} className="shrink-0" />
                     <span className="flex-1 text-left">{m.label}</span>
-                    {favourites.includes(m.id) && <Pin size={12} className={view === m.id ? 'text-white/90' : 'text-aurora-teal'} />}
+                    {favourites.includes(m.id) && <Pin size={12} className={view === m.id ? 'text-accent-soft' : 'text-accent-soft/70'} />}
                   </button>
                 ))}
               </div>
@@ -272,12 +315,12 @@ export default function App() {
 
         <div className="relative border-t border-white/10 px-5 py-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-aurora font-display text-base font-bold text-white shadow-glow">
-              {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent font-display text-base font-bold text-white">
+              {(profile.displayName || user.name).split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-extrabold text-cream">{user.name}</span>
-              <span className="block truncate text-[11px] font-semibold text-cream/55">{user.guest ? `Guest demo · ${role} lens` : `${user.email} · ${role}`}</span>
+              <span className="block truncate text-sm font-extrabold text-cream">{profile.displayName || user.name}</span>
+              <span className="block truncate text-[11px] font-semibold text-cream/55">{`${role} workspace · ${profile.currency}`}</span>
             </span>
             <button onClick={logout} title="Sign out" aria-label="Sign out"
               className="rounded-xl p-2 text-cream/60 transition hover:bg-white/10 hover:text-cream">
@@ -286,8 +329,8 @@ export default function App() {
           </div>
         </div>
         <div className="relative border-t border-white/10 px-6 py-3.5 text-xs leading-relaxed text-cream/55">
-          <div className="flex items-center gap-2 font-bold text-cream/80"><Zap size={14} className="shrink-0 text-amber" /> <span className="truncate" title={aiLabel}>{aiStatus.state === 'ready' ? `AI configured · ${aiStatus.providers.join(', ')}` : aiLabel}</span></div>
-          <div className="mt-1 flex items-center gap-2"><Globe2 size={13} className="text-aurora-teal" /> Plan · Source · Make · Deliver · Return</div>
+          <div className="flex items-center gap-2 font-bold text-cream/80"><Zap size={14} className="shrink-0 text-amber-soft" /> <span className="truncate" title={aiLabel}>{aiStatus.state === 'ready' ? `AI configured · ${aiStatus.providers.join(', ')}` : aiLabel}</span></div>
+          <div className="mt-1 flex items-center gap-2"><Globe2 size={13} className="text-accent-soft" /> Plan · Source · Make · Deliver · Return</div>
         </div>
       </aside>
 
@@ -295,34 +338,34 @@ export default function App() {
         <header className="glass flex items-center justify-between gap-3 border-b border-white/60 px-4 py-3.5 sm:px-8">
           <div className="flex min-w-0 items-center gap-2 text-sm font-bold text-ink/50">
             <button onClick={() => setDrawerOpen(true)} aria-label="Open navigation" aria-expanded={drawerOpen}
-              className="shrink-0 rounded-xl border border-sand bg-white/80 p-2 text-teal transition hover:border-aurora-violet md:hidden">
+              className="shrink-0 rounded-xl border border-sand bg-white/80 p-2 text-teal transition hover:border-accent md:hidden">
               <Menu size={18} />
             </button>
             <span className="hidden whitespace-nowrap xl:inline">ORBIT SCM</span> <ChevronRight size={15} className="hidden shrink-0 md:block" />
             <span className="hidden whitespace-nowrap lg:inline">{current.group}</span> <ChevronRight size={15} className="hidden shrink-0 sm:block" />
-            <span className="aurora-text truncate whitespace-nowrap font-extrabold">{current.label}</span>
+            <span className="truncate whitespace-nowrap font-extrabold text-teal">{current.label}</span>
           </div>
           <button onClick={() => { setPaletteOpen(true); setQuery(''); }}
-            className="hidden min-w-52 items-center gap-2.5 whitespace-nowrap rounded-full border border-sand bg-white/80 px-4 py-2.5 text-sm font-semibold text-ink/45 transition hover:border-aurora-violet md:flex">
-            <Search size={15} /> Search modules…
+            className="hidden min-w-72 items-center gap-2.5 whitespace-nowrap rounded-full border border-sand bg-white px-4 py-2.5 text-sm font-semibold text-ink/45 shadow-cozy transition hover:border-accent hover:text-ink/70 lg:flex">
+            <Search size={16} className="text-accent" /> Search modules, tools, KPIs…
             <span className="ml-auto rounded-md border border-sand px-1.5 py-0.5 text-[10px] font-extrabold">Ctrl K</span>
           </button>
           <div className="flex shrink-0 items-center gap-2.5 text-xs font-extrabold">
             <button onClick={explainThisScreen} title="Send this screen's context to the AI Copilot"
-              className="flex items-center gap-1.5 rounded-full bg-aurora px-3.5 py-2 text-white shadow-glow transition hover:opacity-90">
+              className="flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-2 text-white transition hover:bg-accent-deep">
               <Sparkles size={13} /> <span className="hidden sm:inline">Explain this screen</span><span className="sm:hidden">Explain</span>
             </button>
             <span title={aiLabel} className="flex max-w-[46vw] items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 py-1.5 text-teal sm:max-w-none">
               <span className={`h-2 w-2 shrink-0 rounded-full ${aiStatus.state === 'ready' ? 'pulse-dot bg-emerald-500' : aiStatus.state === 'loading' ? 'pulse-dot bg-amber' : 'bg-red-400'}`} />
               <span className="truncate">{aiLabel}</span>
             </span>
-            <span className="hidden items-center gap-1.5 whitespace-nowrap rounded-full bg-aurora px-3.5 py-1.5 text-white shadow-glow 2xl:flex"><Calculator size={13} /> 25 modules + 50 concept tools</span>
+            <span className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-sand bg-white px-3.5 py-1.5 text-teal 2xl:flex"><Calculator size={13} /> 25 modules + 50 concept tools</span>
           </div>
         </header>
 
         <div className="min-h-0 flex-1">
           <ErrorBoundary key={view}>
-          {view === 'home' && <OrbitHome go={go} userName={user.name} role={role} setRole={setRole} favourites={favourites} toggleFavourite={toggleFavourite} recents={recents} />}
+          {view === 'home' && <OrbitHome go={go} profile={profile} updateProfile={updateProfile} favourites={favourites} toggleFavourite={toggleFavourite} recents={recents} />}
           {view === 'copilot' && <CopilotView seed={seed} />}
           {view === 'inventory' && <InventoryView />}
           {view === 'control' && <ControlView />}
@@ -356,7 +399,7 @@ export default function App() {
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-teal-deep/60 px-4 pt-[10vh] backdrop-blur-sm" onClick={() => setPaletteOpen(false)}>
           <div className="rise w-full max-w-xl overflow-hidden rounded-[1.75rem] bg-white shadow-lift" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3 border-b border-sand px-6 py-4">
-              <Sparkles size={19} className="shrink-0 text-aurora-violet" />
+              <Sparkles size={19} className="shrink-0 text-accent" />
               <input ref={searchRef} value={query}
                 onChange={(e) => { setQuery(e.target.value); setHighlight(0); }}
                 onKeyDown={(e) => {
@@ -372,14 +415,16 @@ export default function App() {
               {results.length === 0 && <p className="px-4 py-6 text-center text-sm font-semibold text-ink/45">No module matches “{query}” — try a KPI or tool name.</p>}
               {results.map((m, i) => (
                 <button key={m.key} onClick={() => go(m.view, m.seed)} onMouseEnter={() => setHighlight(i)}
-                  className={`flex w-full items-center gap-3.5 rounded-2xl px-4 py-3 text-left transition ${i === highlight ? 'bg-aurora-soft' : ''}`}>
-                  <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${i === highlight ? 'bg-aurora text-white shadow-glow' : 'bg-cream text-teal'}`}><m.icon size={19} /></span>
+                  className={`flex w-full items-center gap-3.5 rounded-2xl px-4 py-3 text-left transition ${i === highlight ? 'bg-accent-soft/70' : ''}`}>
+                  <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${i === highlight ? 'bg-accent text-white' : 'bg-cream text-teal'}`}><m.icon size={19} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-extrabold text-teal">{m.label}</span>
                     <span className="block truncate text-xs font-semibold text-ink/50">{m.desc}</span>
                   </span>
-                  <span className="rounded-full bg-cream px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-ink/45">{m.group}</span>
-                  {i === highlight && <CornerDownLeft size={15} className="shrink-0 text-aurora-violet" />}
+                  {favourites.includes(m.view) && <span className="flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-accent-deep"><Pin size={10} /> Pinned</span>}
+                  {!favourites.includes(m.view) && recents.includes(m.view) && <span className="flex items-center gap-1 rounded-full bg-cream px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-ink/45"><Clock3 size={10} /> Recent</span>}
+                  <span className="hidden rounded-full bg-cream px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-ink/45 sm:block">{m.group}</span>
+                  {i === highlight && <CornerDownLeft size={15} className="shrink-0 text-accent" />}
                 </button>
               ))}
             </div>

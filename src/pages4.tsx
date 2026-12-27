@@ -438,7 +438,7 @@ export function RiskView() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h3 className="flex items-center gap-2 font-display text-lg font-bold text-teal"><ShieldAlert size={19} className="text-clay" /> Supplier risk heatmap (1 low — 5 high)</h3>
           <label className="flex items-center gap-3 text-sm font-bold text-ink/60">Alert threshold {fmt(threshold, 1)}
-            <input type="range" min={2} max={4.5} step={0.1} value={threshold} onChange={(e) => setThreshold(parseFloat(e.target.value))} className="w-36 accent-[#7C5CFF]" />
+            <input type="range" min={2} max={4.5} step={0.1} value={threshold} onChange={(e) => setThreshold(parseFloat(e.target.value))} className="w-36 accent-[#5F7186]" />
           </label>
         </div>
         <div className="overflow-x-auto">
@@ -577,7 +577,7 @@ export function NetworkView() {
   const slider = (label: string, v: number, set: (n: number) => void) => (
     <div>
       <span className="mb-1.5 flex justify-between text-xs font-extrabold uppercase tracking-wide text-ink/50">{label}<span className="text-teal">{Math.round((v / sum) * 100)}%</span></span>
-      <input type="range" min={0} max={80} value={v} onChange={(e) => set(parseFloat(e.target.value))} className="w-full accent-[#7C5CFF]" />
+      <input type="range" min={0} max={80} value={v} onChange={(e) => set(parseFloat(e.target.value))} className="w-full accent-[#5F7186]" />
     </div>
   );
   return (

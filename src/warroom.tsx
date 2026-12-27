@@ -403,15 +403,15 @@ export function WarRoomView() {
             <h3 className="mb-4 font-display text-lg font-bold text-teal">A modest consumer wobble becomes a factory earthquake</h3>
             <ResponsiveContainer width="100%" height={320}>
               <LineChart data={whipChart}>
-                <CartesianGrid stroke="#E3EAF5" />
+                <CartesianGrid stroke="#E4E7EB" />
                 <XAxis dataKey="week" tick={{ fontSize: 12 }} label={{ value: 'Week', position: 'insideBottom', offset: -4, fontSize: 12 }} />
                 <YAxis tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend />
-                <Line type="monotone" dataKey="Consumer" stroke="#101E42" strokeWidth={3} dot={false} />
-                <Line type="monotone" dataKey="Retailer" stroke="#2DD4BF" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="Manufacturer" stroke="#F2A93B" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="Supplier" stroke="#C96F4A" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="Consumer" stroke="#22303E" strokeWidth={3} dot={false} />
+                <Line type="monotone" dataKey="Retailer" stroke="#6E9A94" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="Manufacturer" stroke="#B98A44" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="Supplier" stroke="#A96A55" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
             <p className="mt-3 text-sm leading-relaxed text-ink/65">

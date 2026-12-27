@@ -1,29 +1,33 @@
 /** @type {import('tailwindcss').Config} */
+// Calm, desaturated palette: warm neutrals + slate ink + ONE muted teal
+// accent. Class names (teal/aurora/amber) are kept for compatibility with
+// existing modules; only their values changed.
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        cream: '#F4F7FC',
-        sand: '#DCE6F2',
-        ink: '#0B1226',
-        teal: { DEFAULT: '#101E42', deep: '#070E24', soft: '#1B2C5E' },
-        amber: { DEFAULT: '#F5A524', soft: '#FFD08A' },
-        clay: '#E4572E',
-        aurora: { teal: '#14D3C5', violet: '#7C5CFF', blue: '#2D9CDB', pink: '#FF6B9D' },
+        cream: '#F5F5F2',
+        sand: '#E2E4E0',
+        ink: '#171C22',
+        teal: { DEFAULT: '#22303E', deep: '#141C24', soft: '#33465A' },
+        amber: { DEFAULT: '#B98A44', soft: '#D9BE8C' },
+        clay: '#A96A55',
+        aurora: { teal: '#2F6F6A', violet: '#5F7186', blue: '#5F7E96', pink: '#B08A8A' },
+        accent: { DEFAULT: '#2F6F6A', deep: '#245954', soft: '#E3ECEA' },
       },
       fontFamily: {
-        display: ['"Space Grotesk"', 'Inter', 'system-ui', 'sans-serif'],
+        display: ['Inter', 'system-ui', 'sans-serif'],
         body: ['Inter', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
-        cozy: '0 12px 34px rgba(11, 18, 38, 0.08)',
-        lift: '0 22px 50px rgba(11, 18, 38, 0.16)',
-        glow: '0 0 0 1px rgba(20,211,197,.25), 0 18px 45px rgba(124,92,255,.22)',
+        cozy: '0 1px 2px rgba(23,28,34,.04), 0 8px 24px rgba(23,28,34,.05)',
+        lift: '0 2px 4px rgba(23,28,34,.05), 0 18px 40px rgba(23,28,34,.10)',
+        glow: '0 1px 2px rgba(23,28,34,.06), 0 10px 28px rgba(47,111,106,.18)',
       },
       backgroundImage: {
-        aurora: 'linear-gradient(120deg,#14D3C5 0%,#2D9CDB 38%,#7C5CFF 72%,#F5A524 110%)',
-        'aurora-soft': 'linear-gradient(135deg,rgba(20,211,197,.16),rgba(124,92,255,.14),rgba(245,165,36,.14))',
+        aurora: 'linear-gradient(135deg,#2F6F6A 0%,#245954 100%)',
+        'aurora-soft': 'linear-gradient(135deg,rgba(47,111,106,.07),rgba(95,113,134,.05))',
       },
     },
   },

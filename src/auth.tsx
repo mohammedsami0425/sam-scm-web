@@ -146,14 +146,14 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
     onLogin(user);
   }
 
-  const inputCls = 'w-full rounded-2xl border border-sand bg-cream/60 py-3.5 pl-11 pr-11 text-sm font-semibold text-ink outline-none transition placeholder:font-medium placeholder:text-ink/35 focus:border-amber focus:bg-white focus:ring-4 focus:ring-amber/20';
+  const inputCls = 'w-full rounded-2xl border border-sand bg-cream/60 py-3.5 pl-11 pr-11 text-sm font-semibold text-ink outline-none transition placeholder:font-medium placeholder:text-ink/35 focus:border-accent focus:bg-white focus:ring-4 focus:ring-accent/15';
 
   return (
     <div className="flex min-h-screen">
       {/* Brand panel */}
       <div className="relative hidden w-[46%] shrink-0 flex-col justify-between overflow-hidden bg-teal-deep p-12 text-cream lg:flex">
-        <div className="hero-grid pointer-events-none absolute inset-0" /><div className="aurora-orb pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-aurora-violet/35 blur-3xl" />
-        <div className="aurora-orb pointer-events-none absolute -bottom-40 -left-24 h-96 w-96 rounded-full bg-aurora-teal/30 blur-3xl" style={{ animationDelay: '-7s' }} />
+        <div className="hero-grid pointer-events-none absolute inset-0" /><div className="aurora-orb pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-accent/25 blur-3xl" />
+        <div className="aurora-orb pointer-events-none absolute -bottom-40 -left-24 h-96 w-96 rounded-full bg-accent/20 blur-3xl" style={{ animationDelay: '-7s' }} />
         <div className="relative flex items-center gap-3">
           <LogoMark size={50} />
           <span>
@@ -163,11 +163,11 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
         </div>
 
         <div className="relative">
-          <div className="inline-flex items-center gap-2 rounded-full border border-cream/20 bg-cream/5 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-widest text-aurora-teal">
+          <div className="inline-flex items-center gap-2 rounded-full border border-cream/20 bg-cream/5 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-widest text-accent-soft">
             <Sparkles size={13} /> Plan · Source · Make · Deliver · Return
           </div>
-          <h1 className="mt-6 font-display text-6xl font-bold leading-[1.02]">
-            Every supply chain<br />decision, <span className="text-amber">one command<br />center.</span>
+          <h1 className="mt-6 font-display text-5xl font-bold leading-[1.08]">
+            Every supply chain<br />decision, <span className="text-accent-soft">one command<br />center.</span>
           </h1>
           <p className="mt-5 max-w-md text-base leading-relaxed text-cream/70">
             AI copilot, control tower, planning, sourcing, manufacturing, logistics, returns and intelligence —
@@ -176,7 +176,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
           <div className="mt-9 grid max-w-md grid-cols-3 gap-4">
             {[['25', 'modules'], ['50', 'concept lab tools'], ['Demo', 'local account']].map(([n, l]) => (
               <div key={l} className="rounded-2xl border border-cream/12 bg-cream/5 px-4 py-3.5">
-                <div className="font-display text-2xl font-bold text-amber">{n}</div>
+                <div className="font-display text-2xl font-bold text-cream">{n}</div>
                 <div className="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-cream/55">{l}</div>
               </div>
             ))}
@@ -184,9 +184,9 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
         </div>
 
         <div className="relative space-y-2.5 text-sm font-semibold text-cream/75">
-          <div className="flex items-center gap-2.5"><Zap size={16} className="text-amber" /> AI copilot via the providers configured for this deployment</div>
-          <div className="flex items-center gap-2.5"><Globe2 size={16} className="text-amber" /> Built for global trade — Incoterms, freight, customs</div>
-          <div className="flex items-center gap-2.5"><ShieldCheck size={16} className="text-amber" /> Demo account &amp; chat history stored in this browser</div>
+          <div className="flex items-center gap-2.5"><Zap size={16} className="text-accent-soft" /> AI copilot via the providers configured for this deployment</div>
+          <div className="flex items-center gap-2.5"><Globe2 size={16} className="text-accent-soft" /> Built for global trade — Incoterms, freight, customs</div>
+          <div className="flex items-center gap-2.5"><ShieldCheck size={16} className="text-accent-soft" /> Demo account &amp; chat history stored in this browser</div>
         </div>
       </div>
 
@@ -267,7 +267,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
               <div className="flex items-center justify-between text-sm">
                 <label className="flex cursor-pointer items-center gap-2 font-semibold text-ink/65">
                   <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[#0E3B39]" />
+                    className="h-4 w-4 rounded accent-[#22303E]" />
                   Remember me
                 </label>
                 <button type="button" onClick={() => switchMode('forgot')} className="font-extrabold text-teal underline-offset-4 hover:underline">
@@ -278,7 +278,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
             {mode === 'signup' && (
               <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink/65">
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[#0E3B39]" />
+                  className="h-4 w-4 rounded accent-[#22303E]" />
                 Keep me signed in on this device
               </label>
             )}
@@ -300,7 +300,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
             <span className="h-px flex-1 bg-sand" /> or <span className="h-px flex-1 bg-sand" />
           </div>
           <button onClick={guest}
-            className="w-full rounded-2xl border-2 border-amber bg-amber/10 py-3.5 text-sm font-extrabold text-teal transition hover:bg-amber/25">
+            className="w-full rounded-2xl border border-accent/50 bg-accent-soft/60 py-3.5 text-sm font-extrabold text-accent-deep transition hover:bg-accent-soft">
             Explore as guest — instant demo access
           </button>
 

@@ -88,7 +88,7 @@ export function HomeView({ go }: { go: (v: View, seed?: string) => void }) {
                 <div className="mt-1 h-9">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={k.spark.map((v, i) => ({ i, v }))}>
-                      <Line type="monotone" dataKey="v" stroke="#F2A93B" strokeWidth={2.5} dot={false} />
+                      <Line type="monotone" dataKey="v" stroke="#B98A44" strokeWidth={2.5} dot={false} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -106,13 +106,13 @@ export function HomeView({ go }: { go: (v: View, seed?: string) => void }) {
               </div>
               <ResponsiveContainer width="100%" height={230}>
                 <AreaChart data={FORECAST}>
-                  <CartesianGrid stroke="#F1E2C4" />
+                  <CartesianGrid stroke="#EAE3D3" />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
                   <Legend />
-                  <Area type="monotone" dataKey="actual" stroke="#0E3B39" fill="#0E3B39" fillOpacity={0.12} strokeWidth={2.5} name="Actual (k units)" connectNulls />
-                  <Area type="monotone" dataKey="forecast" stroke="#F2A93B" fill="#F2A93B" fillOpacity={0.15} strokeWidth={2.5} name="Forecast" />
+                  <Area type="monotone" dataKey="actual" stroke="#22303E" fill="#22303E" fillOpacity={0.12} strokeWidth={2.5} name="Actual (k units)" connectNulls />
+                  <Area type="monotone" dataKey="forecast" stroke="#B98A44" fill="#B98A44" fillOpacity={0.15} strokeWidth={2.5} name="Forecast" />
                 </AreaChart>
               </ResponsiveContainer>
             </Card>
@@ -232,14 +232,14 @@ export function InventoryView() {
             <h3 className="mb-4 font-display text-lg font-bold text-teal">Cost curve — total cost is lowest at EOQ</h3>
             <ResponsiveContainer width="100%" height={300}>
               <LineChart data={curve}>
-                <CartesianGrid stroke="#F1E2C4" />
+                <CartesianGrid stroke="#EAE3D3" />
                 <XAxis dataKey="qty" tick={{ fontSize: 12 }} label={{ value: 'Order quantity', position: 'insideBottom', offset: -4, fontSize: 12 }} />
                 <YAxis tick={{ fontSize: 12 }} tickFormatter={(v: number) => `$${fmt(v / 1000)}k`} />
                 <Tooltip formatter={(v: any) => money(Number(v))} />
                 <Legend />
-                <Line type="monotone" dataKey="total" stroke="#0E3B39" strokeWidth={3} dot={false} name="Total" />
-                <Line type="monotone" dataKey="ordering" stroke="#C96F4A" strokeWidth={2} dot={false} name="Ordering" />
-                <Line type="monotone" dataKey="holding" stroke="#F2A93B" strokeWidth={2} dot={false} name="Holding" />
+                <Line type="monotone" dataKey="total" stroke="#22303E" strokeWidth={3} dot={false} name="Total" />
+                <Line type="monotone" dataKey="ordering" stroke="#A96A55" strokeWidth={2} dot={false} name="Ordering" />
+                <Line type="monotone" dataKey="holding" stroke="#B98A44" strokeWidth={2} dot={false} name="Holding" />
               </LineChart>
             </ResponsiveContainer>
           </Card>
@@ -439,8 +439,8 @@ export function ControlView() {
         <Card className="flex flex-col items-center justify-center">
           <div className="relative h-36 w-36">
             <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
-              <circle cx="64" cy="64" r={R} fill="none" stroke="#F7EAD2" strokeWidth="12" />
-              <circle cx="64" cy="64" r={R} fill="none" stroke="#0E3B39" strokeWidth="12" strokeLinecap="round"
+              <circle cx="64" cy="64" r={R} fill="none" stroke="#EFE9DC" strokeWidth="12" />
+              <circle cx="64" cy="64" r={R} fill="none" stroke="#22303E" strokeWidth="12" strokeLinecap="round"
                 strokeDasharray={C} strokeDashoffset={C * (1 - otif / 100)} />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
