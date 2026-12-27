@@ -13,15 +13,36 @@ const SYSTEM_PROMPTS = {
   email: 'You polish SCM emails and resume bullets. Preserve every fact, improve clarity and professional tone, then list what changed briefly.',
 };
 
+// Groq model fallbacks, tried in order. GROQ_MODEL env (if set) goes first.
+const GROQ_MODELS = [
+  'llama-3.3-70b-versatile',
+  'llama-3.1-8b-instant',
+  'openai/gpt-oss-20b',
+];
+
 function sseText(text) {
   const chunk = { choices: [{ delta: { content: text } }] };
   return `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`;
 }
 
+// Defensively clean an env value: trim whitespace/newlines and strip
+// surrounding single/double quotes people paste in by accident.
+function cleanEnv(value) {
+  if (!value) return '';
+  let v = String(value).trim();
+  if (
+    v.length >= 2 &&
+    ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'")))
+  ) {
+    v = v.slice(1, -1).trim();
+  }
+  return v;
+}
+
 async function geminiFallback(messages, system) {
-  const key = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
+  const key = cleanEnv(process.env.GOOGLE_API_KEY) || cleanEnv(process.env.GEMINI_API_KEY);
   if (!key) return null;
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
+  const model = cleanEnv(process.env.GEMINI_MODEL) || 'gemini-2.5-flash-lite';
   const contents = messages.map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
@@ -37,7 +58,11 @@ async function geminiFallback(messages, system) {
       }),
     },
   );
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const snippet = (await res.text().catch(() => '')).slice(0, 300);
+    console.error(`[gemini] upstream ${res.status} model=${model} body=${snippet}`);
+    return null;
+  }
   const data = await res.json();
   const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
   return text || null;
@@ -57,41 +82,70 @@ export default async function handler(req) {
   const mode = body.mode || 'chat';
   const system = SYSTEM_PROMPTS[mode] || SYSTEM_PROMPTS.chat;
 
-  const groqKey = process.env.GROQ_API_KEY;
+  const groqKey = cleanEnv(process.env.GROQ_API_KEY);
+  let groqError = null; // { status, model } of the last Groq failure
   if (groqKey) {
-    try {
-      const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${groqKey}`,
-        },
-        body: JSON.stringify({
-          model: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
-          stream: true,
-          temperature: 0.6,
-          messages: [{ role: 'system', content: system }, ...messages],
-        }),
-      });
-      if (upstream.ok && upstream.body) {
-        return new Response(upstream.body, {
+    const envModel = cleanEnv(process.env.GROQ_MODEL);
+    const models = [...new Set([envModel, ...GROQ_MODELS].filter(Boolean))];
+    for (const model of models) {
+      try {
+        const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
           headers: {
-            'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-cache',
-            Connection: 'keep-alive',
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groqKey}`,
           },
+          body: JSON.stringify({
+            model,
+            stream: true,
+            temperature: 0.6,
+            messages: [{ role: 'system', content: system }, ...messages],
+          }),
         });
+        if (upstream.ok && upstream.body) {
+          return new Response(upstream.body, {
+            headers: {
+              'Content-Type': 'text/event-stream',
+              'Cache-Control': 'no-cache',
+              Connection: 'keep-alive',
+            },
+          });
+        }
+        const snippet = (await upstream.text().catch(() => '')).slice(0, 300);
+        console.error(`[groq] upstream ${upstream.status} model=${model} body=${snippet}`);
+        groqError = { status: upstream.status, model };
+        // 401/403 = bad key: other models will fail the same way, stop early.
+        if (upstream.status === 401 || upstream.status === 403) break;
+      } catch (err) {
+        console.error(`[groq] fetch failed model=${model} error=${err?.message || err}`);
+        groqError = { status: 'network', model };
       }
-    } catch {
-      // fall through to Gemini
     }
   }
 
-  const text = await geminiFallback(messages, system).catch(() => null);
+  const text = await geminiFallback(messages, system).catch((err) => {
+    console.error(`[gemini] fetch failed error=${err?.message || err}`);
+    return null;
+  });
   if (text) {
     return new Response(sseText(text), {
       headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
     });
+  }
+
+  // Key present but upstream failed: say so, naming the status — never
+  // pretend no engine is configured.
+  if (groqKey && groqError) {
+    const hint =
+      groqError.status === 401 || groqError.status === 403
+        ? 'The key was rejected — check GROQ_API_KEY in Vercel is the full key (starts with gsk_, no quotes or spaces), then redeploy.'
+        : groqError.status === 429
+          ? 'Rate limit hit — wait a minute and try again.'
+          : 'Check Vercel function logs for details.';
+    return new Response(
+      sseText(`⚠️ Groq error ${groqError.status} (model ${groqError.model}). ${hint} Calculators, Incoterms and the Polish trainer work without any key.`),
+      { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } },
+    );
   }
 
   return new Response(
