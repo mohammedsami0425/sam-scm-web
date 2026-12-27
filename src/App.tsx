@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark, Calculator, Check, ChevronDown, ChevronRight, Clock3, Copy, CornerDownLeft,
   Globe2, Keyboard, LogOut, Menu, Moon, Pin, Plus, Printer, Rows3, Search, Share2,
-  Sparkles, Sun, Trash2, X, Zap,
+  Sparkles, Sun, Trash2, X, Zap, PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import { LoginPage, loadSession, clearSession, SessionUser } from './auth';
 import { Profile, Role, loadProfile, saveProfile } from './personalization';
@@ -161,6 +161,31 @@ export default function App() {
   const [seed, setSeed] = useState<string | undefined>(undefined);
   const [labSeed, setLabSeed] = useState<string | undefined>(() => parseHash().labSeed);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Adjustable sidebar: drag the right edge (180-340px), collapse to an
+  // icon rail (68px), width + collapsed state persist per user.
+  const [navWidth, setNavWidth] = useState<number>(() => {
+    const v = Number(localStorage.getItem('orbit-scm-nav-width'));
+    return v >= 180 && v <= 340 ? v : 224;
+  });
+  const [navRail, setNavRail] = useState<boolean>(() => localStorage.getItem('orbit-scm-nav-rail') === '1');
+  const navDrag = useRef<{ startX: number; startW: number } | null>(null);
+  const setRail = (r: boolean) => { setNavRail(r); try { localStorage.setItem('orbit-scm-nav-rail', r ? '1' : '0'); } catch { /* noop */ } };
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      if (!navDrag.current) return;
+      const w = Math.min(340, Math.max(180, navDrag.current.startW + e.clientX - navDrag.current.startX));
+      setNavWidth(w);
+    };
+    const up = () => {
+      if (!navDrag.current) return;
+      navDrag.current = null;
+      document.body.style.cursor = ''; document.body.style.userSelect = '';
+      setNavWidth((w) => { try { localStorage.setItem('orbit-scm-nav-width', String(w)); } catch { /* noop */ } return w; });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  }, []);
   const [aiStatus, setAiStatus] = useState<AiStatus>({ state: 'loading', providers: [] });
   const [collapsed, setCollapsed] = useState<Group[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -491,45 +516,46 @@ export default function App() {
         <button aria-label="Close navigation" onClick={() => setDrawerOpen(false)}
           className="fixed inset-0 z-30 bg-teal-deep/60 backdrop-blur-sm md:hidden" />
       )}
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col overflow-hidden border-r border-white/10 bg-teal-deep text-cream shadow-lift transition-transform duration-300 md:static md:z-auto md:max-w-none md:translate-x-0 md:shadow-none ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside style={{ ['--nav-w' as string]: `${navRail ? 68 : navWidth}px` }}
+        className={`orbit-nav fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col overflow-hidden border-r border-white/10 bg-teal-deep text-cream shadow-lift transition-transform duration-300 md:static md:z-auto md:w-[var(--nav-w)] md:max-w-none md:translate-x-0 md:shadow-none ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <button onClick={() => setDrawerOpen(false)} aria-label="Close navigation"
           className="absolute right-4 top-6 z-10 rounded-xl p-2 text-cream/70 transition hover:bg-white/10 hover:text-cream md:hidden">
           <X size={19} />
         </button>
-        <button onClick={() => go('home')} className="relative flex items-center gap-3 px-6 pb-2 pt-7 text-left">
+        <button onClick={() => go('home')} title="ORBIT SCM — Command Center" className="nav-brand relative flex items-center gap-3 px-5 pb-2 pt-6 text-left">
           <LogoMark size={46} />
           <span>
-            <span className="block font-display text-2xl font-bold leading-none tracking-wide">ORBIT SCM</span>
-            <span className="mt-1 block text-[10px] font-bold uppercase tracking-[0.18em] text-cream/55">The Supply Chain Operating System</span>
+            <span className="nav-label block font-display text-[1.35rem] font-bold leading-none tracking-wide">ORBIT SCM</span>
+            <span className="nav-label mt-1 block whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.14em] text-cream/55">SCM Operating System</span>
           </span>
         </button>
 
         <button onClick={() => { setPaletteOpen(true); setQuery(''); }}
-          className="relative mx-4 mt-5 flex items-center gap-2.5 rounded-xl border border-white/20 bg-white/10 px-4 py-3.5 text-sm font-semibold text-cream/70 shadow-inner transition hover:border-accent-soft/60 hover:bg-white/15 hover:text-cream">
-          <Search size={17} className="shrink-0 text-accent-soft" /> <span className="truncate whitespace-nowrap text-left">Search modules &amp; tools…</span>
-          <span className="ml-auto shrink-0 whitespace-nowrap rounded-md border border-white/20 px-1.5 py-0.5 text-[10px] font-extrabold text-cream/60">Ctrl K</span>
+          title="Search modules & tools (Ctrl+K)" className="nav-search relative mx-3 mt-4 flex items-center gap-2.5 rounded-xl border border-white/20 bg-white/10 px-4 py-3.5 text-sm font-semibold text-cream/70 shadow-inner transition hover:border-accent-soft/60 hover:bg-white/15 hover:text-cream">
+          <Search size={17} className="shrink-0 text-accent-soft" /> <span className="nav-label truncate whitespace-nowrap text-left">Search…</span>
+          <span className="nav-label ml-auto shrink-0 whitespace-nowrap rounded-md border border-white/20 px-1.5 py-0.5 text-[10px] font-extrabold text-cream/60">Ctrl K</span>
         </button>
 
-        <nav className="relative mt-2 flex-1 overflow-y-auto px-4 pb-4">
+        <nav className="relative mt-2 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4" aria-label="Modules">
           {(favourites.length > 0 || recents.length > 0) && (
             <div className="mt-3 space-y-4 border-b border-white/10 pb-4">
               {favourites.length > 0 && (
                 <div>
-                  <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-cream/45"><Pin size={11} /> Pinned</div>
+                  <div className="nav-label flex items-center gap-1.5 px-3 pb-1.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-cream/45"><Pin size={11} /> Pinned</div>
                   {favourites.map((id) => { const m = moduleById(id); return (
                     <button key={id} onClick={() => go(id)}
                       className={`mb-0.5 flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-bold transition ${view === id ? 'bg-white/12 text-white' : 'text-cream/85 hover:bg-white/10 hover:text-cream'}`}>
-                      <m.icon size={16} className="shrink-0 text-accent-soft" /><span className="flex-1 text-left">{m.label}</span>
+                      <m.icon size={16} className="shrink-0 text-accent-soft" /><span className="nav-label flex-1 truncate text-left">{m.label}</span>
                     </button>); })}
                 </div>
               )}
               {recents.length > 0 && (
                 <div>
-                  <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-cream/45"><Clock3 size={11} /> Recent</div>
+                  <div className="nav-label flex items-center gap-1.5 px-3 pb-1.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-cream/45"><Clock3 size={11} /> Recent</div>
                   {recents.slice(0, 4).map((id) => { const m = moduleById(id); return (
                     <button key={id} onClick={() => go(id)}
                       className={`mb-0.5 flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${view === id ? 'bg-white/12 text-white' : 'text-cream/70 hover:bg-white/10 hover:text-cream'}`}>
-                      <m.icon size={16} className="shrink-0" /><span className="flex-1 text-left">{m.label}</span>
+                      <m.icon size={16} className="shrink-0" /><span className="nav-label flex-1 truncate text-left">{m.label}</span>
                     </button>); })}
                 </div>
               )}
@@ -541,14 +567,14 @@ export default function App() {
               <div key={group} className="mt-4">
                 <button onClick={() => toggleGroup(group)}
                   className="flex w-full items-center justify-between px-3 pb-1.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-cream/45 transition hover:text-cream/80">
-                  {group}
+                  <span className="nav-label">{group}</span><span className="nav-rail-dot" aria-hidden />
                   <ChevronDown size={14} className={`transition-transform ${isCollapsed ? '-rotate-90' : ''}`} />
                 </button>
                 {!isCollapsed && MODULES.filter((m) => m.group === group).map((m) => (
-                  <button key={m.id} onClick={() => go(m.id)}
+                  <button key={m.id} title={`${m.label} — ${m.desc}`} onClick={() => go(m.id)}
                     className={`group relative mb-0.5 flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-bold transition ${view === m.id ? 'bg-white/12 text-white shadow-[inset_2px_0_0_#6E9A94]' : 'text-cream/75 hover:bg-white/10 hover:text-cream'}`}>
                     <m.icon size={17} className="shrink-0" />
-                    <span className="flex-1 text-left">{m.label}</span>
+                    <span className="nav-label flex-1 truncate text-left">{m.label}</span>
                     {favourites.includes(m.id) && <Pin size={12} className={view === m.id ? 'text-accent-soft' : 'text-accent-soft/70'} />}
                   </button>
                 ))}
@@ -562,7 +588,7 @@ export default function App() {
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent font-display text-base font-bold text-white">
               {(profile.displayName || user.name).split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
             </span>
-            <span className="min-w-0 flex-1">
+            <span className="nav-label min-w-0 flex-1">
               <span className="block truncate text-sm font-extrabold text-cream">{profile.displayName || user.name}</span>
               <span className="block truncate text-[11px] font-semibold text-cream/55">{`${role} workspace · ${profile.currency}`}</span>
             </span>
@@ -572,10 +598,22 @@ export default function App() {
             </button>
           </div>
         </div>
-        <div className="relative border-t border-white/10 px-6 py-3.5 text-xs leading-relaxed text-cream/55">
+        <div className="nav-label relative border-t border-white/10 px-5 py-3 text-xs leading-relaxed text-cream/55">
           <div className="flex items-center gap-2 font-bold text-cream/80"><Zap size={14} className="shrink-0 text-amber-soft" /> <span className="truncate" title={aiLabel}>{aiStatus.state === 'ready' ? `AI configured · ${aiStatus.providers.join(', ')}` : aiLabel}</span></div>
           <div className="mt-1 flex items-center gap-2"><Globe2 size={13} className="text-accent-soft" /> Plan · Source · Make · Deliver · Return</div>
         </div>
+        <button onClick={() => setRail(!navRail)} aria-label={navRail ? 'Expand navigation' : 'Collapse navigation to icons'}
+          title={navRail ? 'Expand navigation' : 'Collapse to icon rail'}
+          className="absolute bottom-28 right-2 z-10 hidden rounded-lg p-1.5 text-cream/50 transition hover:bg-white/10 hover:text-cream md:block">
+          {navRail ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        </button>
+        {!navRail && (
+          <div role="separator" aria-orientation="vertical" aria-label="Drag to resize navigation"
+            title="Drag to resize · double-click to collapse"
+            onPointerDown={(e) => { navDrag.current = { startX: e.clientX, startW: navWidth }; document.body.style.cursor = 'col-resize'; document.body.style.userSelect = 'none'; }}
+            onDoubleClick={() => setRail(true)}
+            className="absolute inset-y-0 right-0 z-20 hidden w-1.5 cursor-col-resize touch-none transition hover:bg-accent/60 md:block" />
+        )}
       </aside>
 
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -588,6 +626,7 @@ export default function App() {
             <span className="hidden whitespace-nowrap 2xl:inline">ORBIT SCM</span> <ChevronRight size={15} className="hidden shrink-0 md:block" />
             <span className="hidden whitespace-nowrap 2xl:inline">{current.group}</span> <ChevronRight size={15} className="hidden shrink-0 sm:block" />
             <span className="truncate whitespace-nowrap font-extrabold text-teal">{current.label}</span>
+            <span className="hidden truncate text-xs font-semibold text-ink/40 2xl:inline" title={current.desc}>— {current.desc}</span>
           </div>
           <button onClick={() => { setPaletteOpen(true); setQuery(''); }}
             className="hidden min-w-56 items-center gap-2.5 whitespace-nowrap rounded-full border border-sand bg-white px-4 py-2.5 text-sm font-semibold text-ink/45 shadow-cozy transition hover:border-accent hover:text-ink/70 xl:flex">
@@ -723,7 +762,7 @@ export default function App() {
                 <button key={m.key} onClick={() => (m.actionId ? runPaletteAction(m.actionId) : go(m.view, m.seed))} onMouseEnter={() => setHighlight(i)}
                   className={`flex w-full items-center gap-3.5 rounded-2xl px-4 py-3 text-left transition ${i === highlight ? 'bg-accent-soft/70' : ''}`}>
                   <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${i === highlight ? 'bg-accent text-white' : 'bg-cream text-teal'}`}><m.icon size={19} /></span>
-                  <span className="min-w-0 flex-1">
+                  <span className="nav-label min-w-0 flex-1">
                     <span className="block truncate text-sm font-extrabold text-teal">{m.label}</span>
                     <span className="block truncate text-xs font-semibold text-ink/50">{m.desc}</span>
                   </span>

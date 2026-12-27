@@ -3,7 +3,7 @@ import Papa from 'papaparse';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Download, FileSpreadsheet, ShieldCheck, Trash2, UploadCloud } from 'lucide-react';
 import { abcAnalysis, fmt, landedCost, money, safetyStock } from './calc';
-import { Card, EmptyState, Metric, Page, Skeleton } from './ui';
+import { Card, Metric, Page } from './ui';
 import { MIGRATED_KEY, SOURCE_LABELS, type MigratedPayload } from './migration';
 
 /* Your Data — bring your own SKU sheet.
@@ -155,6 +155,7 @@ export function YourDataView() {
   const [errors, setErrors] = useState<string[]>([]);
   const [skipped, setSkipped] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [migratedFrom, setMigratedFrom] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -211,7 +212,11 @@ export function YourDataView() {
 
   function onFile(file: File | undefined) {
     if (!file) return;
-    file.text().then((text) => parseCsv(text, file.name)).catch(() => setErrors(['Could not read that file.']));
+    setLoading(true);
+    file.text()
+      .then((text) => parseCsv(text, file.name))
+      .catch(() => setErrors(['Could not read that file.']))
+      .finally(() => setLoading(false));
   }
 
   function exportResults() {
@@ -263,7 +268,7 @@ export function YourDataView() {
           >
             <UploadCloud size={38} className="text-teal" />
             <p className="mt-3 font-display text-xl font-bold text-teal">
-              {fileName ? fileName : 'Drag your SKU CSV here, or click to choose'}
+              {loading ? 'Reading your file…' : fileName ? fileName : 'Drag your SKU CSV here, or click to choose'}
             </p>
             <p className="mt-1 max-w-xl text-sm text-ink/55">
               Required columns: <strong>sku</strong>, <strong>annual_demand_units</strong>, <strong>unit_cost_usd</strong>.
@@ -287,19 +292,6 @@ export function YourDataView() {
               className="flex items-center gap-2 rounded-full border border-sand bg-white px-4 py-2.5 text-sm font-extrabold text-teal transition hover:border-amber">
               <FileSpreadsheet size={15} /> Try with sample SKUs
             </button>
-            {results.length === 0 && (
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div className="lg:col-span-2">
-              <EmptyState title="Your SKUs, analysed in seconds"
-                body="Drop a CSV above — or try the sample — and ABC class, safety stock, reorder point and landed cost appear here. Nothing leaves this browser tab." />
-            </div>
-            <div className="space-y-4" aria-hidden>
-              <Skeleton className="h-28" />
-              <Skeleton className="h-28" />
-              <Skeleton className="h-28" />
-            </div>
-          </div>
-        )}
         {results.length > 0 && (
               <>
                 <button onClick={exportResults}
@@ -329,16 +321,17 @@ export function YourDataView() {
         </Card>
 
         {results.length === 0 && (
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div className="lg:col-span-2">
-              <EmptyState title="Your SKUs, analysed in seconds"
-                body="Drop a CSV above — or try the sample — and ABC class, safety stock, reorder point and landed cost appear here. Nothing leaves this browser tab." />
-            </div>
-            <div className="space-y-4" aria-hidden>
-              <Skeleton className="h-28" />
-              <Skeleton className="h-28" />
-              <Skeleton className="h-28" />
-            </div>
+          <div className="grid gap-4 md:grid-cols-3" aria-label="What you will get">
+            {[
+              ['1 · Drop or try sample', 'CSV parsed in this tab only. Sample SKUs load instantly — no upload, no waiting.'],
+              ['2 · See ABC + safety stock', 'Class, reorder point and cash tied up, computed live from your rows.'],
+              ['3 · Export the answer', 'Download results CSV for your team. Refresh clears everything.'],
+            ].map(([t, b]) => (
+              <div key={t} className="rounded-3xl border border-sand bg-white p-5 shadow-cozy">
+                <p className="font-display text-base font-bold text-teal">{t}</p>
+                <p className="mt-1.5 text-sm leading-relaxed text-ink/60">{b}</p>
+              </div>
+            ))}
           </div>
         )}
         {results.length > 0 && (

@@ -276,16 +276,28 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
 
   return (
     <div className="h-full overflow-y-auto">
-      {/* Savings / ROI + trade ticker */}
-      <div className="overflow-hidden border-b border-teal-deep bg-teal-deep py-1.5 text-cream" aria-label="Savings and market ticker (sample data)">
-        <div className="ticker-track flex w-max gap-10 whitespace-nowrap px-4 text-xs font-semibold">
-          {[...ticker, ...ticker].map((t, i) => (
-            <span key={i} className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent-soft/80" />{t}
+      {/* Guided start path — the UI tells you where to go next */}
+      <nav aria-label="Start here" className="border-b border-sand bg-white/80 px-4 py-3 sm:px-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2">
+          <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-ink/40">Start here</span>
+          {([
+            ['1', 'See what needs attention', 'control'],
+            ['2', 'Plan stock & demand', 'inventory'],
+            ['3', 'Run your own data', 'yourdata'],
+            ['4', 'Stress-test decisions', 'warroom'],
+          ] as const).map(([n, label, target], i, arr) => (
+            <span key={target} className="flex items-center gap-2">
+              <button onClick={() => go(target as View)}
+                className="flex items-center gap-2 rounded-full border border-sand bg-white px-3.5 py-1.5 text-[13px] font-bold text-teal transition hover:border-accent hover:text-accent">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[11px] font-extrabold text-white">{n}</span>
+                {label}
+              </button>
+              {i < arr.length - 1 && <ChevronRight size={14} className="text-ink/25" aria-hidden />}
             </span>
           ))}
+          <span className="ml-auto hidden text-xs font-semibold text-ink/40 xl:inline">{ticker[0]}</span>
         </div>
-      </div>
+      </nav>
 
       <div className="px-4 py-6 sm:px-8 sm:py-8">
         <div className="mx-auto max-w-6xl">
