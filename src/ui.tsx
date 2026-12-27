@@ -18,7 +18,7 @@ export function Page({ title, sub, badge, children }: { title: string; sub: stri
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-3xl border border-sand bg-white p-6 shadow-cozy ${className}`}>{children}</div>;
+  return <div className={`glass hover-lift rounded-3xl p-6 shadow-cozy ${className}`}>{children}</div>;
 }
 
 export function NumField({ label, value, set, step = 1, suffix }: { label: string; value: number; set: (n: number) => void; step?: number; suffix?: string }) {
@@ -36,7 +36,7 @@ export function NumField({ label, value, set, step = 1, suffix }: { label: strin
 
 export function Metric({ label, value, note, accent }: { label: string; value: string; note?: string; accent?: boolean }) {
   return (
-    <div className={`rounded-3xl border p-5 shadow-cozy ${accent ? 'border-amber bg-amber/15' : 'border-sand bg-white'}`}>
+    <div className={`rounded-3xl border p-5 shadow-cozy ${accent ? 'border-amber/60 bg-aurora-soft' : 'glass'}`}>
       <div className="text-xs font-extrabold uppercase tracking-wide text-ink/45">{label}</div>
       <div className="mt-1 font-display text-3xl font-bold text-teal">{value}</div>
       {note && <div className="mt-1 text-xs font-semibold text-ink/45">{note}</div>}
@@ -49,7 +49,7 @@ export function Tabs<T extends string>({ tabs, tab, setTab }: { tabs: { id: T; l
     <div className="mt-6 flex flex-wrap gap-1.5 rounded-3xl border border-sand bg-white p-1.5 shadow-cozy sm:inline-flex sm:rounded-full">
       {tabs.map((t) => (
         <button key={t.id} onClick={() => setTab(t.id)}
-          className={`rounded-full px-4 py-2.5 text-sm font-bold transition ${tab === t.id ? 'bg-teal text-cream' : 'text-teal hover:bg-cream'}`}>
+          className={`rounded-full px-4 py-2.5 text-sm font-bold transition ${tab === t.id ? 'bg-aurora text-white shadow-glow' : 'text-teal hover:bg-cream'}`}>
           {t.label}
         </button>
       ))}
@@ -67,4 +67,20 @@ export function Bar({ pct, color = 'bg-amber' }: { pct: number; color?: string }
 
 export function SampleNote({ text = 'Sample data for demonstration — connect your ERP/TMS/WMS to go live.' }: { text?: string }) {
   return <p className="mt-4 text-xs font-semibold text-ink/40">◐ {text}</p>;
+}
+
+export function LogoMark({ size = 44 }: { size?: number }) {
+  return (
+    <span className="relative inline-flex shrink-0 items-center justify-center rounded-2xl bg-aurora shadow-glow" style={{ width: size, height: size }}>
+      <svg width={size * 0.78} height={size * 0.78} viewBox="0 0 48 48" fill="none" aria-label="ORBIT SCM logo">
+        <circle cx="24" cy="24" r="7" fill="#070E24" />
+        <circle cx="24" cy="24" r="3" fill="#fff" />
+        <g className="orbit-ring">
+          <ellipse cx="24" cy="24" rx="19" ry="8" stroke="#070E24" strokeWidth="2.4" transform="rotate(-24 24 24)" />
+          <circle cx="41" cy="16" r="3.4" fill="#fff" stroke="#070E24" strokeWidth="1.6" />
+        </g>
+        <ellipse cx="24" cy="24" rx="19" ry="8" stroke="rgba(255,255,255,.75)" strokeWidth="1.6" transform="rotate(38 24 24)" />
+      </svg>
+    </span>
+  );
 }

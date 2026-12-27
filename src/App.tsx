@@ -1,20 +1,63 @@
-import { useState } from 'react';
-import { Home, ChevronRight, Calculator, Zap, Globe2, LogOut } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Calculator, ChevronDown, ChevronRight, CornerDownLeft, Globe2, LogOut, Pin, Search, Sparkles, X, Zap } from 'lucide-react';
 import { LoginPage, loadSession, clearSession, SessionUser } from './auth';
-import { HomeView, InventoryView, ControlView, MODULES, View } from './pages1';
+import { InventoryView, ControlView } from './pages1';
 import { ProcurementView, LogisticsView, WarehouseView } from './pages2';
 import { SopView, AnalyticsView, KnowledgeView, CopilotView, CareerView } from './pages3';
+import {
+  DemandView, MrpView, ProductionView, QualityView, MaintenanceView, ReturnsView,
+  SustainabilityView, RiskView, FinanceView, MasterDataView, NetworkView, ColdChainView,
+} from './pages4';
+import { OrbitHome, Role } from './pages5';
+import { InnovationLabView, LAB_TOOLS } from './pages6';
+import { GROUPS, Group, MODULES, View, moduleById } from './modules';
+import { LogoMark } from './ui';
 
-const TITLES: Record<View, string> = {
-  home: 'Command Center', copilot: 'AI Copilot', inventory: 'Inventory Suite', control: 'Control Tower',
-  procurement: 'Procurement Studio', logistics: 'Logistics & Trade', warehouse: 'Warehouse Studio',
-  sop: 'S&OP Studio', analytics: 'Analytics & Benchmarks', career: 'Career Studio', knowledge: 'Knowledge Base',
-};
+const FAV_KEY = 'orbit-scm-favourites';
+const RECENT_KEY = 'orbit-scm-recents';
+const ROLE_KEY = 'orbit-scm-role';
+
+function loadList<T>(key: string): T[] {
+  try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
 
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(() => loadSession());
   const [view, setView] = useState<View>('home');
   const [seed, setSeed] = useState<string | undefined>(undefined);
+  const [collapsed, setCollapsed] = useState<Group[]>([]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [highlight, setHighlight] = useState(0);
+  const [role, setRoleState] = useState<Role>(() => (localStorage.getItem(ROLE_KEY) as Role) || 'Manager');
+  const [favourites, setFavourites] = useState<View[]>(() => loadList<View>(FAV_KEY));
+  const [recents, setRecents] = useState<View[]>(() => loadList<View>(RECENT_KEY));
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        setQuery('');
+        setHighlight(0);
+      }
+      if (e.key === 'Escape') setPaletteOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => { if (paletteOpen) setTimeout(() => searchRef.current?.focus(), 30); }, [paletteOpen]);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const mods = MODULES.filter((m) => !q || `${m.label} ${m.desc} ${m.keywords} ${m.group}`.toLowerCase().includes(q))
+      .map((m) => ({ key: m.id, view: m.id as View, seed: undefined as string | undefined, label: m.label, desc: m.desc, group: m.group as string, icon: m.icon }));
+    const lab = !q ? [] : LAB_TOOLS.filter((t) => `${t.name} ${t.desc} ${t.group} innovation lab`.toLowerCase().includes(q))
+      .map((t) => ({ key: `lab-${t.id}`, view: 'lab' as View, seed: t.id as string | undefined, label: t.name, desc: t.desc, group: `Lab · ${t.group}`, icon: moduleById('lab').icon }));
+    return [...mods, ...lab].slice(0, 9);
+  }, [query]);
 
   if (!user) return <LoginPage onLogin={setUser} />;
 
@@ -23,73 +66,113 @@ export default function App() {
   function go(v: View, s?: string) {
     setSeed(s);
     setView(v);
+    setPaletteOpen(false);
+    if (v !== 'home') {
+      const next = [v, ...recents.filter((r) => r !== v)].slice(0, 5);
+      setRecents(next);
+      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    }
   }
+
+  function setRole(r: Role) { setRoleState(r); localStorage.setItem(ROLE_KEY, r); }
+
+  function toggleFavourite(v: View) {
+    const next = favourites.includes(v) ? favourites.filter((f) => f !== v) : [...favourites, v].slice(-8);
+    setFavourites(next);
+    localStorage.setItem(FAV_KEY, JSON.stringify(next));
+  }
+
+  function toggleGroup(g: Group) {
+    setCollapsed((c) => (c.includes(g) ? c.filter((x) => x !== g) : [...c, g]));
+  }
+
+  const current = moduleById(view);
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <aside className="flex w-72 shrink-0 flex-col bg-teal text-cream">
-        <button onClick={() => go('home')} className="flex items-center gap-3 px-6 pb-2 pt-7 text-left">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber font-display text-xl font-bold text-teal-deep">S</span>
+      <aside className="relative flex w-72 shrink-0 flex-col overflow-hidden bg-teal-deep text-cream">
+        <div className="pointer-events-none absolute -left-24 -top-24 h-64 w-64 rounded-full bg-aurora-violet/25 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-28 -right-16 h-64 w-64 rounded-full bg-aurora-teal/20 blur-3xl" />
+        <button onClick={() => go('home')} className="relative flex items-center gap-3 px-6 pb-2 pt-7 text-left">
+          <LogoMark size={46} />
           <span>
-            <span className="block font-display text-2xl font-bold leading-none">SAM SCM</span>
-            <span className="mt-1 block text-[11px] font-bold uppercase tracking-widest text-cream/55">Supply Chain OS</span>
+            <span className="block font-display text-2xl font-bold leading-none tracking-wide">ORBIT <span className="aurora-text">SCM</span></span>
+            <span className="mt-1 block text-[10px] font-bold uppercase tracking-[0.18em] text-cream/55">The Supply Chain Operating System</span>
           </span>
         </button>
 
-        <nav className="mt-4 flex-1 overflow-y-auto px-4 pb-4">
-          <button onClick={() => go('home')}
-            className={`mb-1 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold transition ${view === 'home' ? 'bg-amber text-teal-deep' : 'text-cream/85 hover:bg-teal-soft'}`}>
-            <Home size={18} /> Command Center
-          </button>
-          {['Intelligence', 'Operations', 'Planning & Growth'].map((section) => (
-            <div key={section} className="mt-5">
-              <div className="px-4 pb-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-cream/45">{section}</div>
-              {MODULES.filter((m) => m.section === section).map((m) => (
-                <button key={m.id} onClick={() => go(m.id)}
-                  className={`mb-1 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold transition ${view === m.id ? 'bg-amber text-teal-deep' : 'text-cream/85 hover:bg-teal-soft'}`}>
-                  <m.icon size={18} /> {m.label}
+        <button onClick={() => { setPaletteOpen(true); setQuery(''); }}
+          className="relative mx-4 mt-4 flex items-center gap-2.5 rounded-2xl border border-white/12 bg-white/5 px-4 py-3 text-sm font-semibold text-cream/60 transition hover:border-aurora-teal/50 hover:text-cream">
+          <Search size={16} /> Jump to any module…
+          <span className="ml-auto rounded-md border border-white/20 px-1.5 py-0.5 text-[10px] font-extrabold text-cream/60">Ctrl K</span>
+        </button>
+
+        <nav className="relative mt-3 flex-1 overflow-y-auto px-4 pb-4">
+          {GROUPS.map((group) => {
+            const isCollapsed = collapsed.includes(group);
+            return (
+              <div key={group} className="mt-4">
+                <button onClick={() => toggleGroup(group)}
+                  className="flex w-full items-center justify-between px-3 pb-1.5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-cream/45 transition hover:text-cream/80">
+                  {group}
+                  <ChevronDown size={14} className={`transition-transform ${isCollapsed ? '-rotate-90' : ''}`} />
                 </button>
-              ))}
-            </div>
-          ))}
+                {!isCollapsed && MODULES.filter((m) => m.group === group).map((m) => (
+                  <button key={m.id} onClick={() => go(m.id)}
+                    className={`group mb-0.5 flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold transition ${view === m.id ? 'bg-aurora text-white shadow-glow' : 'text-cream/85 hover:translate-x-0.5 hover:bg-white/8'}`}>
+                    <m.icon size={17} className="shrink-0" />
+                    <span className="flex-1 text-left">{m.label}</span>
+                    {favourites.includes(m.id) && <Pin size={12} className={view === m.id ? 'text-white/90' : 'text-aurora-teal'} />}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>
 
-        <div className="border-t border-cream/10 px-5 py-4">
+        <div className="relative border-t border-white/10 px-5 py-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber font-display text-base font-bold text-teal-deep">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-aurora font-display text-base font-bold text-white shadow-glow">
               {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-extrabold text-cream">{user.name}</span>
-              <span className="block truncate text-[11px] font-semibold text-cream/55">{user.guest ? 'Guest demo session' : user.email}</span>
+              <span className="block truncate text-[11px] font-semibold text-cream/55">{user.guest ? `Guest demo · ${role} lens` : `${user.email} · ${role}`}</span>
             </span>
             <button onClick={logout} title="Sign out" aria-label="Sign out"
-              className="rounded-xl p-2 text-cream/60 transition hover:bg-teal-soft hover:text-cream">
+              className="rounded-xl p-2 text-cream/60 transition hover:bg-white/10 hover:text-cream">
               <LogOut size={17} />
             </button>
           </div>
         </div>
-        <div className="border-t border-cream/10 px-6 py-4 text-xs leading-relaxed text-cream/55">
+        <div className="relative border-t border-white/10 px-6 py-3.5 text-xs leading-relaxed text-cream/55">
           <div className="flex items-center gap-2 font-bold text-cream/80"><Zap size={14} className="text-amber" /> Multi-engine AI · auto-failover</div>
-          <div className="mt-1 flex items-center gap-2"><Globe2 size={13} className="text-amber" /> Plan · Source · Move · Store · Deliver</div>
+          <div className="mt-1 flex items-center gap-2"><Globe2 size={13} className="text-aurora-teal" /> Plan · Source · Make · Deliver · Return</div>
         </div>
       </aside>
 
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-sand bg-cream/80 px-8 py-4 backdrop-blur">
+        <header className="glass flex items-center justify-between gap-4 border-b border-white/60 px-8 py-3.5">
           <div className="flex items-center gap-2 text-sm font-bold text-ink/50">
-            <span>SAM SCM</span> <ChevronRight size={15} /> <span className="text-teal">{TITLES[view]}</span>
+            <span>ORBIT SCM</span> <ChevronRight size={15} />
+            <span>{current.group}</span> <ChevronRight size={15} />
+            <span className="aurora-text font-extrabold">{current.label}</span>
           </div>
+          <button onClick={() => { setPaletteOpen(true); setQuery(''); }}
+            className="hidden min-w-64 items-center gap-2.5 rounded-full border border-sand bg-white/80 px-4 py-2.5 text-sm font-semibold text-ink/45 transition hover:border-aurora-violet md:flex">
+            <Search size={15} /> Search modules, tools, KPIs…
+            <span className="ml-auto rounded-md border border-sand px-1.5 py-0.5 text-[10px] font-extrabold">Ctrl K</span>
+          </button>
           <div className="flex items-center gap-2.5 text-xs font-extrabold">
-            <span className="hidden items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 py-1.5 text-teal sm:flex">
+            <span className="hidden items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 py-1.5 text-teal lg:flex">
               <span className="pulse-dot h-2 w-2 rounded-full bg-emerald-500" /> AI engines ready
             </span>
-            <span className="flex items-center gap-1.5 rounded-full bg-amber px-3.5 py-1.5 text-teal-deep"><Calculator size={13} /> Tools always on</span>
+            <span className="flex items-center gap-1.5 rounded-full bg-aurora px-3.5 py-1.5 text-white shadow-glow"><Calculator size={13} /> 23 modules + 50 lab tools</span>
           </div>
         </header>
 
         <div className="min-h-0 flex-1">
-          {view === 'home' && <HomeView go={go} />}
+          {view === 'home' && <OrbitHome go={go} userName={user.name} role={role} setRole={setRole} favourites={favourites} toggleFavourite={toggleFavourite} recents={recents} />}
           {view === 'copilot' && <CopilotView seed={seed} />}
           {view === 'inventory' && <InventoryView />}
           {view === 'control' && <ControlView />}
@@ -100,8 +183,57 @@ export default function App() {
           {view === 'analytics' && <AnalyticsView />}
           {view === 'career' && <CareerView />}
           {view === 'knowledge' && <KnowledgeView />}
+          {view === 'demand' && <DemandView />}
+          {view === 'mrp' && <MrpView />}
+          {view === 'production' && <ProductionView />}
+          {view === 'quality' && <QualityView />}
+          {view === 'maintenance' && <MaintenanceView />}
+          {view === 'returns' && <ReturnsView />}
+          {view === 'sustainability' && <SustainabilityView />}
+          {view === 'risk' && <RiskView />}
+          {view === 'finance' && <FinanceView />}
+          {view === 'masterdata' && <MasterDataView />}
+          {view === 'network' && <NetworkView />}
+          {view === 'coldchain' && <ColdChainView />}
+          {view === 'lab' && <InnovationLabView seed={seed} />}
         </div>
       </main>
+
+      {paletteOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-teal-deep/60 px-4 pt-[10vh] backdrop-blur-sm" onClick={() => setPaletteOpen(false)}>
+          <div className="rise w-full max-w-xl overflow-hidden rounded-[1.75rem] bg-white shadow-lift" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3 border-b border-sand px-6 py-4">
+              <Sparkles size={19} className="shrink-0 text-aurora-violet" />
+              <input ref={searchRef} value={query}
+                onChange={(e) => { setQuery(e.target.value); setHighlight(0); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') { e.preventDefault(); setHighlight((h) => Math.min(results.length - 1, h + 1)); }
+                  if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight((h) => Math.max(0, h - 1)); }
+                  if (e.key === 'Enter' && results[highlight]) go(results[highlight].view, results[highlight].seed);
+                }}
+                placeholder="Jump to a module or tool — try “EOQ”, “OEE”, “risk”…"
+                className="w-full bg-transparent text-[15px] font-semibold text-ink outline-none placeholder:text-ink/35" />
+              <button onClick={() => setPaletteOpen(false)} aria-label="Close" className="rounded-full p-1.5 text-ink/40 transition hover:bg-cream hover:text-teal"><X size={17} /></button>
+            </div>
+            <div className="max-h-[52vh] overflow-y-auto p-2.5">
+              {results.length === 0 && <p className="px-4 py-6 text-center text-sm font-semibold text-ink/45">No module matches “{query}” — try a KPI or tool name.</p>}
+              {results.map((m, i) => (
+                <button key={m.key} onClick={() => go(m.view, m.seed)} onMouseEnter={() => setHighlight(i)}
+                  className={`flex w-full items-center gap-3.5 rounded-2xl px-4 py-3 text-left transition ${i === highlight ? 'bg-aurora-soft' : ''}`}>
+                  <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${i === highlight ? 'bg-aurora text-white shadow-glow' : 'bg-cream text-teal'}`}><m.icon size={19} /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-extrabold text-teal">{m.label}</span>
+                    <span className="block truncate text-xs font-semibold text-ink/50">{m.desc}</span>
+                  </span>
+                  <span className="rounded-full bg-cream px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-ink/45">{m.group}</span>
+                  {i === highlight && <CornerDownLeft size={15} className="shrink-0 text-aurora-violet" />}
+                </button>
+              ))}
+            </div>
+            <div className="border-t border-sand bg-cream/70 px-6 py-2.5 text-[11px] font-bold text-ink/45">↑↓ navigate · Enter open · Esc close · Ctrl+K anywhere</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

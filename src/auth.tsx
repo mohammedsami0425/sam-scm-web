@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Lock, Mail, User, Globe2, Zap, ShieldCheck, ArrowRight, Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { LogoMark } from './ui';
 
 export interface SessionUser { name: string; email: string; guest?: boolean }
 interface Account { name: string; email: string; salt: string; hash: string; created: number }
@@ -101,7 +102,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
   }
 
   function guest() {
-    const user = { name: 'Guest Operator', email: 'guest@demo.samscm', guest: true };
+    const user = { name: 'Guest Operator', email: 'guest@demo.orbitscm', guest: true };
     storeSession(user, false);
     onLogin(user);
   }
@@ -112,29 +113,29 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
     <div className="flex min-h-screen">
       {/* Brand panel */}
       <div className="relative hidden w-[46%] shrink-0 flex-col justify-between overflow-hidden bg-teal-deep p-12 text-cream lg:flex">
-        <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-amber/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-40 -left-24 h-96 w-96 rounded-full bg-teal-soft/60 blur-3xl" />
+        <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-aurora-violet/30 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-40 -left-24 h-96 w-96 rounded-full bg-aurora-teal/25 blur-3xl" />
         <div className="relative flex items-center gap-3">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber font-display text-2xl font-bold text-teal-deep">S</span>
+          <LogoMark size={50} />
           <span>
-            <span className="block font-display text-3xl font-bold leading-none">SAM SCM</span>
-            <span className="mt-1 block text-[11px] font-bold uppercase tracking-[0.22em] text-cream/55">Supply Chain OS</span>
+            <span className="block font-display text-3xl font-bold leading-none">ORBIT SCM</span>
+            <span className="mt-1 block text-[11px] font-bold uppercase tracking-[0.22em] text-cream/55">The Supply Chain Operating System</span>
           </span>
         </div>
 
         <div className="relative">
-          <div className="inline-flex items-center gap-2 rounded-full border border-cream/20 bg-cream/5 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-widest text-amber-soft">
-            <Sparkles size={13} /> Plan · Source · Move · Store · Deliver
+          <div className="inline-flex items-center gap-2 rounded-full border border-cream/20 bg-cream/5 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-widest text-aurora-teal">
+            <Sparkles size={13} /> Plan · Source · Make · Deliver · Return
           </div>
           <h1 className="mt-6 font-display text-5xl font-bold leading-[1.08]">
             Every supply chain<br />decision, <span className="text-amber">one command<br />center.</span>
           </h1>
           <p className="mt-5 max-w-md text-base leading-relaxed text-cream/70">
-            AI copilot, control tower, inventory, procurement, logistics, warehouse and S&amp;OP —
+            AI copilot, control tower, planning, sourcing, manufacturing, logistics, returns and intelligence —
             the whole operation under one roof, for teams anywhere on Earth.
           </p>
           <div className="mt-9 grid max-w-md grid-cols-3 gap-4">
-            {[['11', 'live modules'], ['40+', 'SCM tools'], ['24/7', 'AI failover']].map(([n, l]) => (
+            {[['23', 'live modules'], ['60+', 'SCM tools'], ['24/7', 'AI failover']].map(([n, l]) => (
               <div key={l} className="rounded-2xl border border-cream/12 bg-cream/5 px-4 py-3.5">
                 <div className="font-display text-2xl font-bold text-amber">{n}</div>
                 <div className="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-cream/55">{l}</div>
@@ -154,8 +155,8 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
       <div className="flex flex-1 items-center justify-center overflow-y-auto px-6 py-10">
         <div className="rise w-full max-w-md">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber font-display text-xl font-bold text-teal-deep">S</span>
-            <span className="font-display text-2xl font-bold text-teal">SAM SCM</span>
+            <LogoMark size={46} />
+            <span className="font-display text-2xl font-bold text-teal">ORBIT SCM</span>
           </div>
 
           <h2 className="font-display text-4xl font-bold text-teal">

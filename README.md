@@ -1,19 +1,32 @@
-# SAM SCM — The Supply Chain Operating System
+# ORBIT SCM — The Supply Chain Operating System
 
-A global SCM operating system (Vite + React + TypeScript + Tailwind + Recharts):
-Command Center with trade-pulse ticker and KPI strip, AI Copilot (expert chat +
-Notes Forge, history saved on-device), Control Tower (shipment risk board,
-exception queue, OTIF gauge), Inventory Suite (EOQ, safety stock, ABC, DIO/turns,
-fill rate & OTIF, landed cost), Procurement Studio (supplier scorecard,
-should-cost, RFQ builder), Logistics & Trade (Incoterms 2020, CBM/container,
-freight comparator), Warehouse Studio (slotting, capacity, pick productivity),
-S&OP Studio (forecast + scenario simulator), Analytics (KPI dictionary +
-benchmarks), Career Studio, and a searchable Knowledge Base.
+A global SCM operating system (Vite + React + TypeScript + Tailwind + Recharts)
+organised the way supply chains actually run — **Command · Plan · Source · Make ·
+Deliver · Return · Intelligence** — with 23 modules:
 
-All tools run client-side — zero API quota, always on. Demo datasets are
-clearly labelled sample data. Chat streams through a provider chain
-(Groq → Cerebras → OpenRouter → Gemini) via a serverless function, so keys
-never reach the browser and one provider's limit never stops the chat.
+- **Command:** personalised Command Center (role lenses for Analyst / Manager /
+  Director, pinned tools, recents), Control Tower, AI Copilot (history saved)
+- **Plan:** Demand Planning (WMAPE/bias), S&OP/IBP Studio, Inventory Suite
+  (EOQ, safety stock, ABC, DIO, landed cost), Network Design scoring
+- **Source:** Procurement Studio (scorecard, should-cost, RFQ), Risk &
+  Resilience heatmap, Supply Chain Finance (cash-to-cash)
+- **Make:** Supply & MRP (BOM explosion), Production/OEE, Quality & CAPA
+  (PPM/DPMO/sigma), Maintenance (MTBF/MTTR, spares criticality)
+- **Deliver:** Logistics & Trade (Incoterms 2020, CBM/container, freight
+  comparator), Warehouse Studio, Cold Chain excursion checker
+- **Return:** Returns & Reverse triage, Sustainability Scope 3 CO₂e
+- **Intelligence:** Analytics & benchmarks, Master Data health, Knowledge
+  Base, Career Studio
+- **Innovation Lab:** 50 frontier interactive tools (Intelligence / Operations /
+  Procurement / Finance / Experience / Future) — digital twin, war room,
+  autonomous replenishment, carbon-aware routing, self-healing supply chain…
+
+Ctrl+K command palette jumps to any module or Innovation Lab tool. All tools run client-side —
+zero API quota, always on. Demo datasets are clearly labelled sample data.
+Chat streams through a provider chain (Groq → Cerebras → OpenRouter → Gemini)
+via a serverless function, so keys never reach the browser and one provider's
+limit never stops the chat. Login is demo auth (salted SHA-256, on-device);
+production connects enterprise SSO / Supabase Auth.
 
 ## Deploy on Vercel (free)
 
@@ -55,7 +68,9 @@ For local chat with the API route: `npm i -g vercel && vercel dev`
 
 ## Structure
 
-- `src/App.tsx` — layout (sidebar + top bar), home dashboard, chat, calculators, Incoterms, Polish trainer
+- `src/App.tsx` — shell: grouped nav, Ctrl+K palette, breadcrumbs, personalization
+- `src/modules.ts` — module registry (23 modules, 7 groups)
+- `src/pages1-5.tsx` — module pages; `src/auth.tsx` — login; `src/chat.tsx` — copilot chat
 - `src/calc.ts` — EOQ, safety stock/ROP, ABC maths (client-side)
-- `src/data.ts` — Incoterms 2020 data, 30 Polish SCM terms
+- `src/data.ts` — Incoterms 2020 data
 - `api/chat.js` — Vercel Edge function: provider-chain SSE streaming proxy (Groq → Cerebras → OpenRouter → Gemini, multi-key rotation)

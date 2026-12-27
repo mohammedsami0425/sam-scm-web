@@ -15,7 +15,7 @@
 export const config = { runtime: 'edge' };
 
 const SYSTEM_PROMPTS = {
-  chat: 'You are SAM SCM, a dedicated supply chain expert for Sam. Cover inventory, procurement, logistics, warehousing, S&OP, Incoterms 2020, HS/customs, SAP MM/SD, and Poland/EU logistics. Be practical, numeric where possible, warm and concise. Use short headings and bullets when helpful.',
+  chat: 'You are ORBIT SCM, a dedicated supply chain expert. Cover planning, sourcing, manufacturing, logistics, warehousing, returns, S&OP/IBP, Incoterms 2020, HS/customs, SAP MM/SD/PP/QM, sustainability and global trade. Be practical, numeric where possible, warm and concise. Use short headings and bullets when helpful.',
   interview: 'You are an SCM interview coach. Run mock Q&A, STAR answer polish, case rounds and JD decoding for supply chain roles. Be direct, no sugarcoating, give model answers after feedback.',
   notes: 'You are Notes Forge for supply chain topics. Produce structured notes, flashcards, cheat sheets or ELI15 explanations as asked. Accurate formulas, clean formatting.',
   email: 'You polish SCM emails and resume bullets. Preserve every fact, improve clarity and professional tone, then list what changed briefly.',
@@ -57,7 +57,7 @@ const OPENAI_PROVIDERS = [
       'qwen/qwen3-235b-a22b:free',
       'google/gemini-2.0-flash-exp:free',
     ],
-    extraHeaders: { 'X-Title': 'SAM SCM' },
+    extraHeaders: { 'X-Title': 'ORBIT SCM' },
   },
 ];
 
@@ -261,7 +261,7 @@ export default async function handler(req) {
   // Nothing configured at all.
   if (!tried.length) {
     return sseResponse(
-      sseText('⚠️ No AI engine is configured yet. Add GROQ_API_KEY (or CEREBRAS_API_KEY / OPENROUTER_API_KEY / GOOGLE_API_KEY) in Vercel → Settings → Environment Variables, then redeploy. Calculators, Incoterms and the Polish trainer work without any key.'),
+      sseText('⚠️ No AI engine is configured yet. Add GROQ_API_KEY (or CEREBRAS_API_KEY / OPENROUTER_API_KEY / GOOGLE_API_KEY) in Vercel → Settings → Environment Variables, then redeploy. All 23 modules and calculators work without any key.'),
     );
   }
 
@@ -274,6 +274,6 @@ export default async function handler(req) {
     ? 'Every configured key is rate-limited — wait a minute and try again, or add more keys (GROQ_API_KEY_2..5, CEREBRAS_API_KEY, OPENROUTER_API_KEY, GOOGLE_API_KEY_2..5).'
     : 'Check the keys in Vercel are full keys with no quotes or spaces, and see Vercel function logs for details.';
   return sseResponse(
-    sseText(`⚠️ All configured AI providers failed. Tried — ${summary}. ${hint} Calculators, Incoterms and the Polish trainer work without any key.`),
+    sseText(`⚠️ All configured AI providers failed. Tried — ${summary}. ${hint} All 23 modules and calculators work without any key.`),
   );
 }

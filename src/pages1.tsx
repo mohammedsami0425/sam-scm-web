@@ -54,7 +54,7 @@ export function HomeView({ go }: { go: (v: View, seed?: string) => void }) {
               <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.25em] text-amber-soft">
                 <span className="pulse-dot h-2 w-2 rounded-full bg-emerald-400" /> The Supply Chain Operating System
               </div>
-              <h1 className="mt-3 font-display text-6xl font-bold text-cream">SAM SCM</h1>
+              <h1 className="mt-3 font-display text-6xl font-bold text-cream">ORBIT SCM</h1>
               <p className="mt-3 max-w-2xl text-lg leading-relaxed text-cream/80">
                 Every supply chain job — plan, source, make, move, store, deliver — under one roof.
                 AI copilot, control tower, calculators and studios that work the second you open them.

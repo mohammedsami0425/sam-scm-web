@@ -4,16 +4,18 @@
 
 body {
   @apply bg-cream text-ink font-body antialiased;
+  background-image:
+    radial-gradient(900px 500px at 85% -10%, rgba(124,92,255,.14), transparent 60%),
+    radial-gradient(800px 480px at -10% 20%, rgba(20,211,197,.14), transparent 55%),
+    radial-gradient(700px 420px at 55% 110%, rgba(245,165,36,.10), transparent 60%);
+  background-attachment: fixed;
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #E3CDA3; border-radius: 999px; border: 2px solid #FFF7EA; }
+::-webkit-scrollbar-thumb { background: linear-gradient(#14D3C5,#7C5CFF); border-radius: 999px; border: 2px solid #F4F7FC; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-@keyframes rise {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 .rise { animation: rise 0.45s ease both; }
 
 @keyframes blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
@@ -26,3 +28,18 @@ body {
 .ticker-track:hover { animation-play-state: paused; }
 @keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
 .pulse-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
+
+@keyframes orbit-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.orbit-ring { transform-origin: center; animation: orbit-spin 14s linear infinite; }
+
+.glass {
+  background: linear-gradient(150deg, rgba(255,255,255,.88), rgba(255,255,255,.62));
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255,255,255,.75);
+}
+.hover-lift { transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
+.hover-lift:hover { transform: translateY(-4px); box-shadow: 0 22px 50px rgba(11,18,38,.16); }
+.aurora-text {
+  background: linear-gradient(95deg,#0FB5A8,#2D9CDB 40%,#7C5CFF 75%,#F5A524);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}

@@ -144,7 +144,7 @@ export function ChatView({ mode, title, subtitle, suggestions, seed }: {
 
       <div className="border-t border-sand bg-white/70 px-8 py-4">
         <form className="mx-auto flex max-w-3xl items-center gap-3" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask SAM SCM anything…"
+          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask ORBIT SCM anything…"
             className="flex-1 rounded-full border border-sand bg-white px-5 py-3.5 text-[15px] outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20" />
           <button type="submit" disabled={busy || !input.trim()} aria-label="Send"
             className="flex h-12 w-12 items-center justify-center rounded-full bg-amber text-teal-deep shadow-cozy transition hover:bg-amber-soft disabled:opacity-40">
