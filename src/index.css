@@ -106,3 +106,35 @@ tbody tr:hover { background: rgba(47, 111, 106, .045); }
   padding: 12px 14px !important; font-family: Inter, system-ui, sans-serif; font-weight: 550;
 }
 .recharts-legend-item-text { font-family: Inter, system-ui, sans-serif; font-size: 12px; font-weight: 600; color: rgba(23,28,34,.62) !important; }
+
+/* ---- Density toggle ---- */
+.orbit-compact { font-size: 13.5px; }
+.orbit-compact .glass { padding: 1rem; }
+.orbit-compact table td, .orbit-compact table th { padding-top: .45rem; padding-bottom: .45rem; }
+.orbit-compact nav button { padding-top: .4rem; padding-bottom: .4rem; }
+
+/* ---- Dark mode (utility overrides; sidebar is already dark) ---- */
+.orbit-dark { background: #0E141B; color: #E6EBEF; }
+.orbit-dark main { background: #0E141B; }
+.orbit-dark .glass { background: rgba(24, 33, 43, .92); border-color: rgba(255,255,255,.09); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.orbit-dark [class~="bg-white"], .orbit-dark [class~="bg-white/70"], .orbit-dark [class~="bg-white/80"], .orbit-dark [class~="bg-white/60"] { background-color: #18212B !important; }
+.orbit-dark [class~="bg-cream"], .orbit-dark [class~="bg-cream/60"], .orbit-dark [class~="bg-cream/50"], .orbit-dark [class~="bg-cream/70"] { background-color: #121A23 !important; }
+.orbit-dark [class*="border-sand"] { border-color: #2A3644 !important; }
+.orbit-dark .text-teal, .orbit-dark [class*="text-teal"]:not(.text-cream) { color: #DCE7EC; }
+.orbit-dark [class*="text-ink"] { color: rgba(230,235,239,.68) !important; }
+.orbit-dark [class~="bg-accent-soft"], .orbit-dark [class~="bg-accent-soft/50"], .orbit-dark [class~="bg-accent-soft/60"], .orbit-dark [class~="bg-accent-soft/70"] { background-color: rgba(47,111,106,.28) !important; }
+.orbit-dark .text-accent-deep, .orbit-dark [class*="text-accent-deep"] { color: #8FC7BF !important; }
+.orbit-dark input, .orbit-dark select, .orbit-dark textarea { background-color: #121A23; color: #E6EBEF; }
+.orbit-dark .recharts-cartesian-axis-tick text { fill: rgba(230,235,239,.55); }
+.orbit-dark .recharts-cartesian-grid line { stroke: rgba(255,255,255,.08); }
+.orbit-dark ::-webkit-scrollbar-thumb { background: #33465A; border-color: #0E141B; }
+
+/* ---- Print dossier ---- */
+.print-dossier { display: none; }
+@media print {
+  body { background: #fff !important; }
+  .orbit-dark, .orbit-light { background: #fff !important; }
+  aside, header, main, .fixed { display: none !important; }
+  .print-dossier { display: block; padding: 2rem; color: #171C22; }
+  .print-dossier pre { font-family: Inter, system-ui, sans-serif; font-size: 13px; line-height: 1.65; white-space: pre-wrap; }
+}

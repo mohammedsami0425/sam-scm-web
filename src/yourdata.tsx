@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Papa from 'papaparse';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Download, FileSpreadsheet, ShieldCheck, Trash2, UploadCloud } from 'lucide-react';
 import { abcAnalysis, fmt, landedCost, money, safetyStock } from './calc';
 import { Card, EmptyState, Metric, Page, Skeleton } from './ui';
+import { MIGRATED_KEY, SOURCE_LABELS, type MigratedPayload } from './migration';
 
 /* Your Data — bring your own SKU sheet.
  * The CSV is parsed with PapaParse entirely in this browser tab and held
@@ -154,7 +155,22 @@ export function YourDataView() {
   const [errors, setErrors] = useState<string[]>([]);
   const [skipped, setSkipped] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [migratedFrom, setMigratedFrom] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Migration Wizard handoff: mapped ERP rows waiting in browser storage.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(MIGRATED_KEY);
+      if (!raw) return;
+      const payload = JSON.parse(raw) as MigratedPayload;
+      if (payload?.csv) {
+        parseCsv(payload.csv, payload.fileName || 'migrated-import.csv');
+        setMigratedFrom(`${SOURCE_LABELS[payload.source] ?? payload.source} · ${payload.rows} rows migrated ${new Date(payload.at).toLocaleString()}`);
+      }
+    } catch { /* malformed handoff ignored */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const summary = useMemo(() => {
     const totalValue = results.reduce((s, r) => s + r.annualValue, 0);
@@ -225,6 +241,12 @@ export function YourDataView() {
       badge="CSV · Browser-only"
     >
       <div className="rise mt-6 space-y-6">
+        {migratedFrom && results.length > 0 && (
+          <p className="flex flex-wrap items-center gap-2 rounded-2xl border border-accent/30 bg-accent-soft/60 px-4 py-3 text-sm font-semibold text-ink/70">
+            <ShieldCheck size={16} className="text-accent" />
+            Imported via Migration Wizard — <b className="text-teal">{migratedFrom}</b>. Analysis below is live on those rows.
+          </p>
+        )}
         <Card>
           <div
             role="button"
@@ -284,7 +306,7 @@ export function YourDataView() {
                   className="flex items-center gap-2 rounded-full bg-aurora px-4 py-2.5 text-sm font-extrabold text-white shadow-glow transition hover:opacity-90">
                   <Download size={15} /> Export results CSV
                 </button>
-                <button onClick={() => { setResults([]); setFileName(''); setErrors([]); setSkipped(0); }}
+                <button onClick={() => { setResults([]); setFileName(''); setErrors([]); setSkipped(0); setMigratedFrom(''); try { localStorage.removeItem(MIGRATED_KEY); } catch { /* noop */ } }}
                   className="flex items-center gap-2 rounded-full border border-sand bg-white px-4 py-2.5 text-sm font-extrabold text-clay transition hover:border-clay">
                   <Trash2 size={15} /> Clear data
                 </button>

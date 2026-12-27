@@ -8,6 +8,8 @@ import { AnimatedValue, Card, SampleNote } from './ui';
 import { ExplainNumber, PilotModeToggle, VerticalSelect, WhatChangedStrip } from './v6ui';
 import { VERTICAL_DATA, perfectOrderRate, type PilotMode, type Vertical } from './v6';
 import { TICKER } from './demo';
+import { WORKSPACE_TEMPLATES, type WorkspaceTemplate } from './workspace';
+import { LayoutTemplate } from 'lucide-react';
 import { MODULES, View, moduleById } from './modules';
 import {
   CURRENCIES, INDUSTRIES, PRESETS, ROLES, Profile, Role, computeInsights, formatMoney,
@@ -23,7 +25,7 @@ function loadDone(): string[] {
   try { const v = JSON.parse(localStorage.getItem(DONE_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
-export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavourite, recents, pilotMode, setPilotMode, vertical, setVertical, openWalkthrough }: {
+export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavourite, recents, pilotMode, setPilotMode, vertical, setVertical, openWalkthrough, activeTemplate, applyTemplate, templateKpiOrder }: {
   go: (v: View, seed?: string) => void;
   profile: Profile;
   updateProfile: (p: Profile) => void;
@@ -35,6 +37,9 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
   vertical: Vertical;
   setVertical: (v: Vertical) => void;
   openWalkthrough: () => void;
+  activeTemplate: string | null;
+  applyTemplate: (t: WorkspaceTemplate) => void;
+  templateKpiOrder: string[] | null;
 }) {
   const vdata = VERTICAL_DATA[vertical];
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -50,7 +55,8 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
   const insights = useMemo(() => computeInsights(profile.currency), [profile.currency]);
   const actions = useMemo(() => nextBestActions(profile.role, profile.currency), [profile.role, profile.currency]);
   const ticker = useMemo(() => [...savingsTicker(profile.currency), ...TICKER], [profile.currency]);
-  const orderedKpis = [...vdata.kpis].sort((a, b) => { const ia = preset.kpiOrder.indexOf(a.label); const ib = preset.kpiOrder.indexOf(b.label); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
+  const kpiOrder = templateKpiOrder ?? preset.kpiOrder;
+  const orderedKpis = [...vdata.kpis].sort((a, b) => { const ia = kpiOrder.indexOf(a.label); const ib = kpiOrder.indexOf(b.label); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
   const suggested = preset.suggestedPins.filter((id) => !favourites.includes(id as View)) as View[];
 
   function toggleDone(id: string) {
@@ -330,7 +336,33 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
               </button>
               <span className="text-xs font-semibold text-ink/45">{vdata.network}</span>
             </div>
-            <div className="mt-4"><WhatChangedStrip vertical={vertical} go={go} /></div>
+                        {/* Adaptable workspace templates — one click reconfigures pins,
+                KPI priority, vertical dataset, industry and currency. */}
+            <section aria-label="Workspace templates" className="mt-4 rounded-2xl border border-sand bg-white/70 px-4 py-3.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold text-teal">
+                  <LayoutTemplate size={16} className="text-accent" /> Workspace templates
+                </h2>
+                <span className="text-xs font-semibold text-ink/45">One click: pinned modules · KPI order · vertical · currency</span>
+              </div>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                {WORKSPACE_TEMPLATES.map((t) => {
+                  const active = activeTemplate === t.id;
+                  return (
+                    <button key={t.id} onClick={() => applyTemplate(t)} aria-pressed={active}
+                      className={`rounded-2xl border p-3.5 text-left transition hover:-translate-y-0.5 ${active ? 'border-accent bg-accent-soft/70 shadow-glow' : 'border-sand bg-white hover:border-accent/60'}`}>
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="font-display text-sm font-bold leading-tight text-teal">{t.label}</span>
+                        {active && <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">Active</span>}
+                      </span>
+                      <span className="mt-1 block text-xs leading-relaxed text-ink/55">{t.blurb}</span>
+                      <span className="mt-2 block text-[11px] font-extrabold uppercase tracking-wider text-accent-deep">{t.currency} · {t.pins.length} pins · {t.kpiOrder[0]} first</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+<div className="mt-4"><WhatChangedStrip vertical={vertical} go={go} /></div>
             {settingsOpen && (
               <div className="glass rise mt-5 rounded-2xl p-5 sm:p-6">
                 <div className="flex items-start justify-between gap-3">
@@ -395,7 +427,7 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
           <div className="mt-10 border-t border-sand pt-8">
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="font-display text-xl font-bold text-teal">All modules</h2>
-              <span className="text-xs font-semibold text-ink/40">27 modules + 50 concept tools · Ctrl+K to jump</span>
+              <span className="text-xs font-semibold text-ink/40">28 modules + 50 concept tools · Ctrl+K to jump</span>
             </div>
             {preset.groupOrder.map((group) => (
               <div key={group} className="mt-7">

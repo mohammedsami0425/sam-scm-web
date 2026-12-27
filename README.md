@@ -2,7 +2,7 @@
 
 A global SCM operating system (Vite + React + TypeScript + Tailwind + Recharts)
 organised the way supply chains actually run — **Command · Plan · Source · Make ·
-Deliver · Return · Intelligence** — with 27 modules:
+Deliver · Return · Intelligence** — with 28 modules:
 
 - **Command:** personalised Command Center (role lenses for Analyst / Manager /
   Director, pinned tools, recents), War Room (Chaos Monkey, scenario
@@ -21,7 +21,9 @@ Deliver · Return · Intelligence** — with 27 modules:
 - **Return:** Returns & Reverse triage, Sustainability Scope 3 CO₂e
 - **Intelligence:** Analytics & benchmarks, Master Data health, Knowledge
   Base, Career Studio, Trust Center (security/data/AI posture stated as
-  implemented), Your Data (upload a SKU CSV — ABC, safety stock and
+  implemented), Migration Wizard (SAP/Oracle/NetSuite/Excel exports
+  auto-detected and column-mapped — MATNR/MENGE/STPRS… — then imported
+  into Your Data), Your Data (upload a SKU CSV — ABC, safety stock and
   landed cost run live in-browser via PapaParse; nothing is uploaded)
 - **Concept Lab:** 50 interactive concept mock-ups (pilot builds on client data) (Intelligence / Operations /
   Procurement / Finance / Experience / Future) — digital twin, war room,
@@ -29,14 +31,21 @@ Deliver · Return · Intelligence** — with 27 modules:
 
 **Pilot Mode** separates Sample Data / Your Data / Connected Live honestly —
 Connected requires pilot onboarding and never fabricates live data. Vertical
-presets (General, Pharma Cold Chain, Automotive Tier-1) swap coherent KPIs,
+presets (General, Pharma, Automotive, Retail, F&B, Logistics) swap coherent KPIs,
 exceptions, shipments and forecast together. A 90-second Director Walkthrough
 ends in a quantified, journalled decision; every KPI carries "Explain"
 lineage; Perfect Order is the SCOR product of its four components (~91–95%
 on sample networks). Installable PWA: calculators work offline after first
 load; security headers (CSP, frame denial, HSTS) ship via `vercel.json`.
 
-Ctrl+K command palette jumps to any module or Concept Lab tool. All tools run client-side —
+One-click workspace templates (Pharma / Automotive / Retail / F&B / Logistics)
+re-pin modules, reorder KPIs and set vertical + currency. Ctrl+K command
+palette jumps to any module or Concept Lab tool, runs actions (templates,
+dark mode, density, print/PDF dossier, share link, saved views) and does
+quick maths (`48200*38.4`, `eoq(12000,50,4)`); `?` lists keyboard shortcuts
+(`g`+`m` Migration, `[`/`]` cycle modules). Scenario branches and whole
+workspaces share via encoded links. Heavy modules are code-split
+(React.lazy) — entry bundle ~590 kB vs 1,159 kB before. All tools run client-side —
 zero API quota, always on. Demo datasets are clearly labelled sample data.
 Chat streams through a provider chain (Groq → Cerebras → OpenRouter → Gemini)
 via a serverless function, so keys never reach the browser and one provider's
@@ -88,12 +97,16 @@ For local chat with the API route: `npm i -g vercel && vercel dev`
 ## Structure
 
 - `src/App.tsx` — shell: grouped nav, Ctrl+K palette, breadcrumbs, personalization
-- `src/modules.ts` — module registry (27 modules, 8 groups)
+- `src/modules.ts` — module registry (28 modules, 8 groups)
 - `src/pages1-6.tsx` — module pages; `src/warroom.tsx` — War Room;
   `src/yourdata.tsx` — CSV upload analytics; `src/auth.tsx` — login;
   `src/chat.tsx` — copilot chat; `src/shock.ts` — War Room logic;
   `src/bridge.ts` — cross-module result bridges; `src/ErrorBoundary.tsx`
 - `src/calc.ts` — EOQ, safety stock/ROP, ABC maths (client-side)
+- `src/migration.ts` + `src/migrationview.tsx` — ERP import wizard;
+  `src/workspace.ts` — templates/saved views; `src/power.ts` — palette
+  maths, share codec, shortcuts, dossier; `src/labtools.ts` — Concept
+  Lab catalogue (split so palette search stays in the entry bundle)
 - `src/data.ts` — Incoterms 2020 data
 - `api/chat.js` — Vercel Edge function: provider-chain SSE streaming proxy (Groq → Cerebras → OpenRouter → Gemini, multi-key rotation)
 

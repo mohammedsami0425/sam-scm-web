@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight, CheckCircle2, Database, Download, FileSpreadsheet, GitBranch, History,
+  ArrowRight, CheckCircle2, Database, Download, FileSpreadsheet, GitBranch, History, Share2,
   Info, Play, PlugZap, ShieldCheck, Sparkles, X,
 } from 'lucide-react';
 import { Card, Page, SampleNote } from './ui';
 import {
-  PILOT_MODES, VERTICALS, PilotMode, Vertical, lineageFor, whatChanged,
+  PILOT_MODES, VERTICALS, VERTICAL_DATA, PilotMode, Vertical, lineageFor, whatChanged,
   walkthroughSteps, walkthroughTotalSeconds, Decision, makeDecision, scoreDecision,
   ScenarioBranch, forkScenario, compareScenarios, scenarioOutcome,
   dataQualityCockpit, auditToCsv, auditToJson,
 } from './v6';
 import { logAudit, readAudit } from './shock';
+import { decodeShare, encodeShare } from './power';
 import type { View } from './modules';
 
 /* ---------------- Pilot Mode toggle (honest states) ---------------- */
@@ -48,11 +49,11 @@ export function VerticalSelect({ vertical, setVertical }: { vertical: Vertical; 
 
 /* ---------------- What changed since last login ---------------- */
 export function WhatChangedStrip({ vertical, go }: { vertical: Vertical; go: (v: View) => void }) {
-  const [data] = useState(() => {
-    let last: number | null = null;
-    try { const raw = localStorage.getItem('orbit-scm-last-seen'); last = raw ? Number(raw) : null; } catch { /* noop */ }
-    return whatChanged(vertical, Number.isFinite(last as number) ? last : null);
+  const [lastSeen] = useState<number | null>(() => {
+    try { const raw = localStorage.getItem('orbit-scm-last-seen'); const n = raw ? Number(raw) : null; return Number.isFinite(n as number) ? n : null; } catch { return null; }
   });
+  // Recompute when a workspace template switches the vertical.
+  const data = useMemo(() => whatChanged(vertical, lastSeen), [vertical, lastSeen]);
   useEffect(() => {
     try { localStorage.setItem('orbit-scm-last-seen', String(Date.now())); } catch { /* noop */ }
   }, []);
@@ -250,6 +251,40 @@ export function JournalView({ vertical }: { vertical: Vertical }) {
     setScenarios(next); save(SCN_KEY, next); setActiveId(child.id);
     logAudit('Scenario branched', child.name);
   }
+  const [shareMsg, setShareMsg] = useState('');
+  useEffect(() => {
+    // Scenario share link: #/journal?scn=CODE imports the branch once.
+    const code = new URLSearchParams(window.location.hash.split('?')[1] || '').get('scn');
+    if (!code) return;
+    const shared = decodeShare<{ name?: string; vertical?: Vertical; inputs?: ScenarioBranch['inputs'] }>(code);
+    if (!shared?.inputs) return;
+    const nums = ['demandShockPct', 'supplyShiftPct', 'leadWeeks', 'tariffPct'] as const;
+    if (!nums.every((k) => Number.isFinite(shared.inputs![k]))) return;
+    setScenarios((prev) => {
+      if (prev.some((x) => x.name === shared.name)) return prev;
+      const imported: ScenarioBranch = {
+        id: `SCN-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+        name: (shared.name || 'Shared scenario').slice(0, 60),
+        parentId: null, createdAt: Date.now(),
+        vertical: shared.vertical && VERTICAL_DATA[shared.vertical] ? shared.vertical : vertical,
+        inputs: shared.inputs!,
+      };
+      const next = [...prev, imported];
+      save(SCN_KEY, next);
+      setActiveId(imported.id);
+      setShareMsg(`Imported shared scenario “${imported.name}”`);
+      logAudit('Scenario imported from share link', imported.name);
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  async function shareScenario() {
+    const code = encodeShare({ name: active.name, vertical: active.vertical, inputs: active.inputs });
+    const url = `${window.location.origin}${window.location.pathname}#/journal?scn=${code}`;
+    try { await navigator.clipboard.writeText(url); setShareMsg('Share link copied — it opens this exact scenario branch'); }
+    catch { window.prompt('Copy this scenario link:', url); }
+    logAudit('Scenario share link created', active.name);
+  }
   async function onCsv(file: File) {
     const Papa = (await import('papaparse')).default;
     Papa.parse<Record<string, unknown>>(file, {
@@ -328,6 +363,7 @@ export function JournalView({ vertical }: { vertical: Vertical }) {
                 </button>
               ))}
               <button onClick={fork} className="rounded-full bg-accent px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-accent-deep">Fork branch</button>
+              <button onClick={shareScenario} className="flex items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 py-1.5 text-xs font-bold text-teal transition hover:border-accent hover:text-accent"><Share2 size={13} /> Share scenario</button>
             </div>
             {([
               ['demandShockPct', 'Demand shock %', -20, 40],
@@ -364,6 +400,7 @@ export function JournalView({ vertical }: { vertical: Vertical }) {
                 CO₂ {cmp.delta.co2t >= 0 ? '+' : ''}{cmp.delta.co2t}t · risk {cmp.delta.risk >= 0 ? '+' : ''}{cmp.delta.risk}
               </p>
             )}
+            {shareMsg && <p role="status" className="mt-3 rounded-xl border border-accent/30 bg-accent-soft/50 px-3.5 py-2.5 text-sm font-semibold text-accent-deep">{shareMsg}</p>}
             <SampleNote text="Branches persist in this browser. Outcome model is deterministic and illustrative — pilot calibrates it on your network." />
           </Card>
 

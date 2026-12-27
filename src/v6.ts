@@ -11,11 +11,14 @@ export const PILOT_MODES: { id: PilotMode; label: string; blurb: string }[] = [
   { id: 'connected', label: 'Connected Live', blurb: 'ERP/TMS/WMS connectors — pilot onboarding required. Not live in this demo.' },
 ];
 
-export type Vertical = 'general' | 'pharma' | 'automotive';
+export type Vertical = 'general' | 'pharma' | 'automotive' | 'retail' | 'fnb' | 'logistics';
 export const VERTICALS: { id: Vertical; label: string; blurb: string }[] = [
   { id: 'general', label: 'General Manufacturing', blurb: 'Multi-plant consumer & industrial network' },
   { id: 'pharma', label: 'Pharma Cold Chain', blurb: 'GDP lanes, 2–8°C integrity, batch & expiry discipline' },
   { id: 'automotive', label: 'Automotive Tier-1', blurb: 'JIT/JIS sequencing, line-stop risk, supplier parks' },
+  { id: 'retail', label: 'Retail & E-commerce', blurb: 'Store replenishment, promo peaks, returns flow' },
+  { id: 'fnb', label: 'Food & Beverage', blurb: 'Shelf life, FEFO, cold chain and waste discipline' },
+  { id: 'logistics', label: 'Logistics / 3PL', blurb: 'Lane yield, dock-to-stock, client SLA control' },
 ];
 
 export interface VerticalKpi { label: string; value: string; delta: string; up: boolean; spark: number[] }
@@ -118,6 +121,85 @@ export const VERTICAL_DATA: Record<Vertical, VerticalData> = {
     board: { cashToCash: '−6 days', spendAtRiskUsd: 41_000_000, co2: '3,120 t CO₂e' },
     walkthrough: { shock: 'JIS seat-set truck runs 95 min late against a 70-min buffer', decision: 'Resequence Line 4 + premium shuttle for 2 sequence racks', impactUsd: 268_000, servicePts: 3.1 },
   },
+
+  retail: {
+    network: '3 fulfilment centres · 214 stores · dark-store pilot (sample)',
+    kpis: [
+      { label: 'OTIF', value: '93.6%', delta: '+0.9 pts', up: true, spark: [90.8, 91.5, 92.1, 92.6, 93.1, 93.6] },
+      { label: 'On-shelf availability', value: '96.2%', delta: '+0.7 pts', up: true, spark: [94.1, 94.8, 95.2, 95.6, 95.9, 96.2] },
+      { label: 'DIO', value: '39 days', delta: '−5 days', up: true, spark: [48, 46, 44, 42, 40, 39] },
+      { label: 'Forecast MAPE', value: '21.4%', delta: '−1.8 pts', up: true, spark: [26, 24.8, 23.9, 22.7, 22.0, 21.4] },
+      { label: 'Perfect order', value: '90.9%', delta: '+1.0 pts', up: true, spark: [87.9, 88.6, 89.2, 89.8, 90.4, 90.9] },
+      { label: 'Returns rate', value: '11.8%', delta: '−0.6 pts', up: true, spark: [13.6, 13.1, 12.8, 12.4, 12.1, 11.8] },
+    ],
+    forecast: fc(520, 0.055),
+    exceptions: [
+      { id: 'EX-R71', title: 'Promo SKU cover 2.1 days — top 30 stores', detail: 'Sell-through 38% above promo forecast; split next DC wave or cap online promise.', severity: 'High' },
+      { id: 'EX-R70', title: 'Returns backlog 14,200 units', detail: 'Grading queue at FC-2; resaleable stock missing the weekend peak.', severity: 'High' },
+      { id: 'EX-R69', title: 'Supplier fill rate 87% — seasonal range', detail: 'Short shipments on 9 of 40 lines; substitute range decision due.', severity: 'Medium' },
+      { id: 'EX-R68', title: 'Store inventory accuracy 94.1%', detail: 'Cycle-count variance concentrated in high-shrink categories.', severity: 'Medium' },
+    ],
+    shipments: [
+      { id: 'SHP-R512', lane: 'FC-1 → Metro store cluster (38 stores)', mode: 'Road multi-drop', eta: 'Tomorrow 06:00', status: 'At risk', risk: 66, value: '$188k', issue: 'Promo wave volume +22%' },
+      { id: 'SHP-R498', lane: 'Port → FC-2 (seasonal import)', mode: 'Ocean FCL', eta: 'Jan 08', status: 'Delayed', risk: 79, value: '$720k', issue: 'Berth delay +5d' },
+      { id: 'SHP-R491', lane: 'Vendor → FC-3 (replenishment)', mode: 'Road FTL', eta: 'Dec 30', status: 'On track', risk: 18, value: '$96k', issue: '—' },
+    ],
+    perfectOrder: { onTime: 95.8, complete: 97.4, damageFree: 98.7, correctDocs: 98.9 },
+    board: { cashToCash: '18 days', spendAtRiskUsd: 22_600_000, co2: '2,104 t CO₂e' },
+    walkthrough: { shock: 'Promo sell-through runs 38% hot; top stores hold 2.1 days of cover', decision: 'Split the DC wave to top-30 stores, cap online promise at 48h', impactUsd: 244_000, servicePts: 2.9 },
+  },
+  fnb: {
+    network: '2 production sites · 4 chilled DCs · 1,850 delivery points (sample)',
+    kpis: [
+      { label: 'OTIF', value: '95.9%', delta: '+0.5 pts', up: true, spark: [94.2, 94.8, 95.1, 95.4, 95.7, 95.9] },
+      { label: 'Cold-chain integrity', value: '98.9%', delta: '+0.3 pts', up: true, spark: [97.8, 98.1, 98.4, 98.6, 98.8, 98.9] },
+      { label: 'Waste / shrink', value: '2.4%', delta: '−0.5 pts', up: true, spark: [3.6, 3.3, 3.0, 2.8, 2.6, 2.4] },
+      { label: 'Forecast MAPE', value: '14.7%', delta: '−1.1 pts', up: true, spark: [18.2, 17.1, 16.3, 15.6, 15.1, 14.7] },
+      { label: 'Perfect order', value: '93.1%', delta: '+0.6 pts', up: true, spark: [91.2, 91.9, 92.3, 92.7, 92.9, 93.1] },
+      { label: 'Shelf-life on delivery', value: '78%', delta: '+2.0 pts', up: true, spark: [71, 73, 74, 76, 77, 78] },
+    ],
+    forecast: fc(340, 0.028),
+    exceptions: [
+      { id: 'EX-F41', title: 'Short-dated stock — chilled ready meals', detail: '6,800 cases at <40% shelf life; FEFO push to high-throughput customers advised.', severity: 'High' },
+      { id: 'EX-F40', title: 'Reefer temperature drift — lane DC-2→North', detail: '+1.6°C over 4h against 0–4°C spec; QA disposition on arrival.', severity: 'High' },
+      { id: 'EX-F39', title: 'Ingredient cover 5 days — dairy', detail: 'Supplier allocation cut; alternate approved source at +6% cost.', severity: 'Medium' },
+      { id: 'EX-F38', title: 'Case-fill below 97% — beverages', detail: 'Line 3 changeover losses; sequence review due.', severity: 'Medium' },
+    ],
+    shipments: [
+      { id: 'SHP-F204', lane: 'DC-2 → North region (0–4°C)', mode: 'Road reefer', eta: 'Today 18:40', status: 'At risk', risk: 63, value: '$142k', issue: 'Temp drift +1.6°C' },
+      { id: 'SHP-F197', lane: 'Plant 1 → DC-4 (frozen)', mode: 'Road reefer', eta: 'Dec 30', status: 'On track', risk: 14, value: '$210k', issue: '—' },
+      { id: 'SHP-F190', lane: 'Import → Plant 2 (ingredients)', mode: 'Ocean reefer', eta: 'Jan 05', status: 'At risk', risk: 57, value: '$386k', issue: 'Port health inspection queue' },
+    ],
+    perfectOrder: { onTime: 96.9, complete: 98.4, damageFree: 98.8, correctDocs: 98.7 },
+    board: { cashToCash: '24 days', spendAtRiskUsd: 12_900_000, co2: '1,476 t CO₂e' },
+    walkthrough: { shock: '6,800 short-dated cases risk write-off inside 72 hours', decision: 'FEFO push + promo bundle to high-throughput customers', impactUsd: 158_000, servicePts: 1.6 },
+  },
+  logistics: {
+    network: '6 hubs · 340 lanes · 28 client contracts (sample)',
+    kpis: [
+      { label: 'OTIF', value: '94.8%', delta: '+0.7 pts', up: true, spark: [92.6, 93.2, 93.7, 94.1, 94.5, 94.8] },
+      { label: 'Dock-to-stock', value: '6.4 h', delta: '−1.2 h', up: true, spark: [9.1, 8.4, 7.8, 7.2, 6.8, 6.4] },
+      { label: 'Cost / shipment', value: '$38.20', delta: '−3.1%', up: true, spark: [42.1, 41.3, 40.4, 39.6, 38.9, 38.2] },
+      { label: 'Forecast MAPE', value: '16.9%', delta: '−0.9 pts', up: true, spark: [20.4, 19.3, 18.5, 17.8, 17.3, 16.9] },
+      { label: 'Perfect order', value: '92.4%', delta: '+0.8 pts', up: true, spark: [90.1, 90.8, 91.3, 91.8, 92.1, 92.4] },
+      { label: 'CO₂ / shipment', value: '96 kg', delta: '−4.8%', up: true, spark: [108, 104, 102, 100, 98, 96] },
+    ],
+    forecast: fc(760, 0.04),
+    exceptions: [
+      { id: 'EX-L88', title: 'Client SLA at risk — Hub 3 backlog', detail: 'Dock-to-stock 11h vs 8h SLA; 2,300 pallets queued after carrier bunching.', severity: 'High' },
+      { id: 'EX-L87', title: 'Lane yield negative — 4 contract lanes', detail: 'Fuel + toll rises outran indexation; renegotiation pack due.', severity: 'High' },
+      { id: 'EX-L86', title: 'Driver hours shortage — weekend roster', detail: 'Coverage 82% for Saturday waves; agency decision by Thursday.', severity: 'Medium' },
+      { id: 'EX-L85', title: 'Damage claims up 18% — fragile category', detail: 'Packaging spec review with top client.', severity: 'Medium' },
+    ],
+    shipments: [
+      { id: 'SHP-L902', lane: 'Hub 3 → Client DC (retail)', mode: 'Road FTL', eta: 'Today 21:00', status: 'Delayed', risk: 74, value: '$260k', issue: 'Hub backlog' },
+      { id: 'SHP-L887', lane: 'Port → Hub 1 (import deconsolidation)', mode: 'Drayage', eta: 'Dec 31', status: 'At risk', risk: 59, value: '$410k', issue: 'Chassis shortage' },
+      { id: 'SHP-L879', lane: 'Hub 5 → Hub 6 (linehaul)', mode: 'Road linehaul', eta: 'Dec 30', status: 'On track', risk: 15, value: '$88k', issue: '—' },
+    ],
+    perfectOrder: { onTime: 96.1, complete: 98.0, damageFree: 99.0, correctDocs: 99.1 },
+    board: { cashToCash: '41 days', spendAtRiskUsd: 16_700_000, co2: '4,208 t CO₂e' },
+    walkthrough: { shock: 'Carrier bunching pushes Hub 3 dock-to-stock to 11h against an 8h SLA', decision: 'Overflow crew + priority client waves; defer non-SLA freight 24h', impactUsd: 196_000, servicePts: 2.2 },
+  },
 };
 
 /** Perfect Order Rate from its four components (multiplicative, SCOR-style).
@@ -140,6 +222,12 @@ export const KPI_LINEAGE: Record<string, Lineage> = {
   'Expiry write-off': { formula: 'Expired/obsolete value written off ÷ inventory value', inputs: 'Batch expiry dates, write-off postings', source: 'Sample batch ledger → ERP batch mgmt in pilot', refresh: 'Monthly in pilot' },
   'Premium freight': { formula: 'Expedite freight spend above contracted mode, per week', inputs: 'Freight invoices flagged expedite vs planned mode', source: 'Sample freight ledger → TMS invoicing in pilot', refresh: 'Weekly in pilot' },
   'CO₂ / shipment': { formula: 'Σ (tonne-km × mode emission factor) ÷ shipments', inputs: 'Lane distance, weight, mode; GLEC/DEFRA factors', source: 'Sample lanes → TMS + factor library in pilot', refresh: 'Monthly in pilot' },
+  'On-shelf availability': { formula: 'Store-SKU checks found available ÷ checks performed', inputs: 'Store inventory snapshots, sales-based availability inference', source: 'Sample store feed → POS + store inventory in pilot', refresh: 'Daily in pilot' },
+  'Returns rate': { formula: 'Units returned ÷ units sold (rolling 28 days)', inputs: 'Returns receipts, sales units by category', source: 'Sample returns ledger → WMS/RMA in pilot', refresh: 'Weekly in pilot' },
+  'Waste / shrink': { formula: 'Written-off + shrink value ÷ sales value', inputs: 'Write-off postings, stock counts, sales', source: 'Sample waste ledger → ERP inventory in pilot', refresh: 'Weekly in pilot' },
+  'Shelf-life on delivery': { formula: 'Remaining shelf life at delivery ÷ total shelf life', inputs: 'Batch expiry, delivery timestamp, product shelf life', source: 'Sample batch data → WMS batch mgmt in pilot', refresh: 'Per delivery in pilot' },
+  'Dock-to-stock': { formula: 'Median hours from dock arrival scan to putaway-complete scan', inputs: 'WMS receipt + putaway timestamps', source: 'Sample WMS events → WMS in pilot', refresh: 'Per shift in pilot' },
+  'Cost / shipment': { formula: 'Total transport + handling cost ÷ shipments', inputs: 'Carrier invoices, labour cost, shipment count', source: 'Sample cost ledger → TMS + WMS in pilot', refresh: 'Weekly in pilot' },
   'Freight / unit': { formula: 'Total freight spend ÷ units shipped', inputs: 'Freight invoices, shipped units', source: 'Sample ledger → TMS in pilot', refresh: 'Weekly in pilot' },
 };
 export const lineageFor = (label: string): Lineage => KPI_LINEAGE[label] ?? {

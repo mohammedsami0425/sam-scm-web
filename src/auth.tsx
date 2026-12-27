@@ -202,7 +202,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
             a demo workspace with sample data for exploring the whole operation in one place.
           </p>
           <div className="mt-9 grid max-w-md grid-cols-3 gap-4">
-            {[['27', 'modules'], ['50', 'concept lab tools'], cloudConfigured ? ['Cloud', 'real account + DB'] : ['Demo', 'local account']].map(([n, l]) => (
+            {[['28', 'modules'], ['50', 'concept lab tools'], cloudConfigured ? ['Cloud', 'real account + DB'] : ['Demo', 'local account']].map(([n, l]) => (
               <div key={l} className="rounded-2xl border border-cream/12 bg-cream/5 px-4 py-3.5">
                 <div className="font-display text-2xl font-bold text-cream">{n}</div>
                 <div className="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-cream/55">{l}</div>
