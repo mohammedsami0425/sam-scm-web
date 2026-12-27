@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Home, ChevronRight, Calculator, Zap, Globe2 } from 'lucide-react';
+import { Home, ChevronRight, Calculator, Zap, Globe2, LogOut } from 'lucide-react';
+import { LoginPage, loadSession, clearSession, SessionUser } from './auth';
 import { HomeView, InventoryView, ControlView, MODULES, View } from './pages1';
 import { ProcurementView, LogisticsView, WarehouseView } from './pages2';
 import { SopView, AnalyticsView, KnowledgeView, CopilotView, CareerView } from './pages3';
@@ -11,8 +12,13 @@ const TITLES: Record<View, string> = {
 };
 
 export default function App() {
+  const [user, setUser] = useState<SessionUser | null>(() => loadSession());
   const [view, setView] = useState<View>('home');
   const [seed, setSeed] = useState<string | undefined>(undefined);
+
+  if (!user) return <LoginPage onLogin={setUser} />;
+
+  function logout() { clearSession(); setUser(null); setView('home'); }
 
   function go(v: View, s?: string) {
     setSeed(s);
@@ -48,7 +54,22 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="border-t border-cream/10 px-6 py-5 text-xs leading-relaxed text-cream/55">
+        <div className="border-t border-cream/10 px-5 py-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber font-display text-base font-bold text-teal-deep">
+              {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-extrabold text-cream">{user.name}</span>
+              <span className="block truncate text-[11px] font-semibold text-cream/55">{user.guest ? 'Guest demo session' : user.email}</span>
+            </span>
+            <button onClick={logout} title="Sign out" aria-label="Sign out"
+              className="rounded-xl p-2 text-cream/60 transition hover:bg-teal-soft hover:text-cream">
+              <LogOut size={17} />
+            </button>
+          </div>
+        </div>
+        <div className="border-t border-cream/10 px-6 py-4 text-xs leading-relaxed text-cream/55">
           <div className="flex items-center gap-2 font-bold text-cream/80"><Zap size={14} className="text-amber" /> Multi-engine AI · auto-failover</div>
           <div className="mt-1 flex items-center gap-2"><Globe2 size={13} className="text-amber" /> Plan · Source · Move · Store · Deliver</div>
         </div>
