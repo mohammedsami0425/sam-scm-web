@@ -96,3 +96,6 @@ For local chat with the API route: `npm i -g vercel && vercel dev`
 - `src/calc.ts` — EOQ, safety stock/ROP, ABC maths (client-side)
 - `src/data.ts` — Incoterms 2020 data
 - `api/chat.js` — Vercel Edge function: provider-chain SSE streaming proxy (Groq → Cerebras → OpenRouter → Gemini, multi-key rotation)
+
+## Real login + database
+Supabase Auth + Postgres with RLS; demo fallback when env absent. Setup: docs/SETUP-LOGIN-DB.md, SQL: docs/supabase-setup.sql

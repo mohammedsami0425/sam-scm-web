@@ -18,6 +18,7 @@ import { GROUPS, Group, MODULES, View, moduleById } from './modules';
 import { LogoMark } from './ui';
 import { PilotModeToggle, VerticalSelect, Walkthrough, TrustView, JournalView } from './v6ui';
 import type { PilotMode, Vertical } from './v6';
+import { cloudConfigured, supabase, syncOnLogin, installCloudPush, stopCloudPush, userToSession } from './cloud';
 
 const FAV_KEY = 'orbit-scm-favourites';
 const RECENT_KEY = 'orbit-scm-recents';
@@ -89,7 +90,26 @@ function parseProviders(data: unknown): string[] {
 }
 
 export default function App() {
-  const [user, setUser] = useState<SessionUser | null>(() => loadSession());
+  const [user, setUser] = useState<SessionUser | null>(() => (cloudConfigured ? null : loadSession()));
+  const [authChecking, setAuthChecking] = useState(cloudConfigured);
+  useEffect(() => {
+    if (!cloudConfigured) return;
+    const sb = supabase()!;
+    let alive = true;
+    sb.auth.getSession().then(async ({ data }) => {
+      if (!alive) return;
+      if (data.session?.user) {
+        const u = userToSession(data.session.user);
+        await syncOnLogin(u.id); installCloudPush(u.id);
+        if (alive) setUser(u);
+      }
+      if (alive) setAuthChecking(false);
+    }).catch(() => { if (alive) setAuthChecking(false); });
+    const { data: sub } = sb.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') { stopCloudPush(); setUser(null); }
+    });
+    return () => { alive = false; sub.subscription.unsubscribe(); };
+  }, []);
   const [view, setView] = useState<View>(() => parseHash().view);
   const [seed, setSeed] = useState<string | undefined>(undefined);
   const [labSeed, setLabSeed] = useState<string | undefined>(() => parseHash().labSeed);
@@ -192,9 +212,11 @@ export default function App() {
     return [...mods, ...lab].slice(0, 9);
   }, [query, favourites, recents]);
 
+  if (authChecking) return <div className="flex min-h-screen items-center justify-center text-sm font-bold text-teal">Restoring your ORBIT workspace…</div>;
   if (!user) return <LoginPage onLogin={setUser} />;
 
   function logout() {
+    if (user?.cloud) { stopCloudPush(); void supabase()?.auth.signOut(); }
     clearSession(); setUser(null); setView('home');
     setSeed(undefined); setLabSeed(undefined); setDrawerOpen(false);
     if (window.location.hash !== '#/home') window.location.hash = '#/home';

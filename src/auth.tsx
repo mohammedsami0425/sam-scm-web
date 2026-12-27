@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Lock, Mail, User, Globe2, Zap, ShieldCheck, ArrowRight, Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { LogoMark } from './ui';
+import { cloudConfigured, supabase, syncOnLogin, installCloudPush, userToSession } from './cloud';
 
-export interface SessionUser { name: string; email: string; guest?: boolean }
+export interface SessionUser { name: string; email: string; guest?: boolean; id?: string; cloud?: boolean }
 interface Account {
   name: string; email: string; salt: string; hash: string; created: number;
   /** Absent on pre-PBKDF2 accounts (legacy salted SHA-256); migrated on login. */
@@ -96,7 +97,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
     if (!EMAIL_RE.test(email.trim())) return 'Enter a valid email address.';
     if (mode !== 'forgot' && password.length < 8) return 'Password must be at least 8 characters.';
     if (mode === 'signup' && name.trim().length < 2) return 'Enter your full name.';
-    if (mode === 'forgot' && newPassword.length < 8) return 'New password must be at least 8 characters.';
+    if (mode === 'forgot' && !cloudConfigured && newPassword.length < 8) return 'New password must be at least 8 characters.';
     return '';
   }
 
@@ -110,6 +111,33 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
     const existing = accounts.find((a) => a.email === em);
     setBusy(true);
     try {
+      if (cloudConfigured) {
+        const sb = supabase()!;
+        if (mode === 'signup') {
+          const { data, error } = await sb.auth.signUp({
+            email: em, password,
+            options: { data: { full_name: name.trim() }, emailRedirectTo: window.location.origin },
+          });
+          if (error) { setError(error.message); return; }
+          if (!data.session || !data.user) {
+            setNotice('Account created — check your email to confirm, then sign in.');
+            setMode('login'); return;
+          }
+          const user = userToSession(data.user);
+          setNotice(await syncOnLogin(user.id)); installCloudPush(user.id); onLogin(user);
+        } else if (mode === 'login') {
+          const { data, error } = await sb.auth.signInWithPassword({ email: em, password });
+          if (error || !data.user) { setError(error?.message || 'Sign-in failed.'); return; }
+          const user = userToSession(data.user);
+          setNotice(await syncOnLogin(user.id)); installCloudPush(user.id); onLogin(user);
+        } else {
+          const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: window.location.origin });
+          if (error) { setError(error.message); return; }
+          setNotice('Password-reset email sent — follow the link in your inbox.');
+          setMode('login');
+        }
+        return;
+      }
       if (mode === 'signup') {
         if (existing) { setError('An account with this email already exists. Sign in instead.'); return; }
         const hashed = await hashNewPassword(password);
@@ -174,7 +202,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
             a demo workspace with sample data for exploring the whole operation in one place.
           </p>
           <div className="mt-9 grid max-w-md grid-cols-3 gap-4">
-            {[['27', 'modules'], ['50', 'concept lab tools'], ['Demo', 'local account']].map(([n, l]) => (
+            {[['27', 'modules'], ['50', 'concept lab tools'], cloudConfigured ? ['Cloud', 'real account + DB'] : ['Demo', 'local account']].map(([n, l]) => (
               <div key={l} className="rounded-2xl border border-cream/12 bg-cream/5 px-4 py-3.5">
                 <div className="font-display text-2xl font-bold text-cream">{n}</div>
                 <div className="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-cream/55">{l}</div>
@@ -186,7 +214,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
         <div className="relative space-y-2.5 text-sm font-semibold text-cream/75">
           <div className="flex items-center gap-2.5"><Zap size={16} className="text-accent-soft" /> AI copilot via the providers configured for this deployment</div>
           <div className="flex items-center gap-2.5"><Globe2 size={16} className="text-accent-soft" /> Built for global trade — Incoterms, freight, customs</div>
-          <div className="flex items-center gap-2.5"><ShieldCheck size={16} className="text-accent-soft" /> Demo account &amp; chat history stored in this browser</div>
+          <div className="flex items-center gap-2.5"><ShieldCheck size={16} className="text-accent-soft" /> {cloudConfigured ? 'Real account — your workspace syncs to the cloud database' : 'Demo account & chat history stored in this browser'}</div>
         </div>
       </div>
 
@@ -203,8 +231,8 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-ink/60">
             {mode === 'login' ? 'Sign in to your supply chain command center.'
-              : mode === 'signup' ? 'Create a demo account stored only in this browser.'
-              : 'Set a new password for the account stored on this device.'}
+              : mode === 'signup' ? (cloudConfigured ? 'Create your real ORBIT account — workspace saved in the cloud.' : 'Create a demo account stored only in this browser.')
+              : (cloudConfigured ? 'We will email you a secure password-reset link.' : 'Set a new password for the account stored on this device.')}
           </p>
 
           {mode !== 'forgot' && (
@@ -240,7 +268,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
                   {show ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
-            ) : (
+            ) : cloudConfigured ? null : (
               <div className="relative">
                 <Lock size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink/35" />
                 <input className={inputCls} type={show ? 'text' : 'password'} placeholder="New password (min. 8 characters)"
@@ -305,10 +333,9 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
           </button>
 
           <p className="mt-7 text-center text-[11px] leading-relaxed text-ink/40">
-            Demo authentication only — your account is stored locally in this browser
-            (PBKDF2 password hash), not on a server, so don't reuse a password
-            from elsewhere. Chat messages you send are transmitted to the configured AI
-            providers to generate replies; chat history is stored in this browser only.
+{cloudConfigured
+              ? 'Real authentication via Supabase — your decisions, scenarios, personalization and audit log sync to your private cloud workspace (row-level security: only you can read them). Chat messages are transmitted to the configured AI providers to generate replies.'
+              : 'Demo authentication only — your account is stored locally in this browser (PBKDF2 password hash), not on a server, so don\'t reuse a password from elsewhere. Chat messages you send are transmitted to the configured AI providers to generate replies; chat history is stored in this browser only.'}
           </p>
         </div>
       </div>
