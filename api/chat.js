@@ -20,6 +20,61 @@ const MAX_MESSAGE_CHARS = 4000;
 const MAX_TOTAL_CHARS = 20000;
 const RATE_LIMIT_MAX = 20;
 const RATE_LIMIT_WINDOW_MS = 60_000;
+const UPSTREAM_TIMEOUT_MS = 10_000;
+const STREAM_IDLE_TIMEOUT_MS = 10_000;
+// Origin lock: only the production site (and local dev) may spend the
+// provider keys. A missing/unparseable/foreign Origin is rejected (403),
+// so Postman/scripts/other websites cannot use this as a free AI proxy.
+const ALLOWED_ORIGINS = new Set(['https://sam-scm-web.vercel.app']);
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+function isAllowedOrigin(origin) {
+  if (!origin || typeof origin !== 'string') return false;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  try {
+    const url = new URL(origin);
+    return (url.protocol === 'http:' || url.protocol === 'https:')
+      && LOCAL_HOSTNAMES.has(url.hostname)
+      && url.origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+function getOrigin(req) {
+  const h = req?.headers;
+  if (!h) return '';
+  return (typeof h.get === 'function' ? h.get('origin') : h.origin) || '';
+}
+
+function validateMode(raw) {
+  if (raw === undefined) return { mode: 'chat' };
+  if (typeof raw !== 'string' || !Object.hasOwn(SYSTEM_PROMPTS, raw)) {
+    return { status: 400, error: `Unknown mode. Allowed modes: ${Object.keys(SYSTEM_PROMPTS).join(', ')}` };
+  }
+  return { mode: raw };
+}
+
+// fetch with a hard 10s ceiling on time-to-response-headers. The timer is
+// cleared once headers arrive so a healthy token stream is not cut off;
+// stalls *inside* the stream are handled by guardedSseStream below.
+async function fetchWithTimeout(url, options = {}, timeoutMs = UPSTREAM_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const timeout = new Error(`Upstream timed out after ${timeoutMs}ms`);
+      timeout.name = 'TimeoutError';
+      timeout.code = 'UPSTREAM_TIMEOUT';
+      throw timeout;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const SYSTEM_PROMPTS = {
   chat: 'You are ORBIT SCM, a dedicated supply chain expert. Cover planning, sourcing, manufacturing, logistics, warehousing, returns, S&OP/IBP, Incoterms 2020, HS/customs, SAP MM/SD/PP/QM, sustainability and global trade. Be practical, numeric where possible, warm and concise. Use short headings and bullets when helpful.',
@@ -78,6 +133,57 @@ function sseText(text) {
 function sseResponse(body) {
   return new Response(body, {
     headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' },
+  });
+}
+
+// Forward an upstream SSE stream defensively: if it drops mid-sentence,
+// stalls past the idle ceiling, or ends without [DONE], terminate with a
+// graceful in-band error chunk + [DONE] instead of a broken stream the
+// frontend cannot recover from.
+function guardedSseStream(body, idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS) {
+  if (!body || typeof body.getReader !== 'function') return body;
+  const reader = body.getReader();
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  let tail = '';
+  let finished = false;
+  const finish = (controller, note) => {
+    if (finished) return;
+    finished = true;
+    if (note) controller.enqueue(encoder.encode(sseText(note)));
+    else if (!tail.includes('[DONE]')) controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+    controller.close();
+  };
+  return new ReadableStream({
+    async pull(controller) {
+      if (finished) return;
+      let timer;
+      try {
+        const { done, value } = await Promise.race([
+          reader.read(),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              const err = new Error('Upstream stream stalled');
+              err.code = 'UPSTREAM_TIMEOUT';
+              reject(err);
+            }, idleTimeoutMs);
+          }),
+        ]);
+        if (done) { finish(controller); return; }
+        tail = (tail + decoder.decode(value, { stream: true })).slice(-64);
+        controller.enqueue(value);
+      } catch (err) {
+        console.error(`[stream] upstream stream failed: ${err?.message || err}`);
+        try { await reader.cancel(); } catch { /* already closed */ }
+        finish(controller, '\n\n⚠️ The AI stream was interrupted. Please send that again.');
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async cancel() {
+      finished = true;
+      try { await reader.cancel(); } catch { /* already closed */ }
+    },
   });
 }
 
@@ -230,7 +336,7 @@ async function tryOpenAIProvider(provider, messages, system, tried) {
     keysTried++;
     for (const model of models) {
       try {
-        const upstream = await fetch(provider.url, {
+        const upstream = await fetchWithTimeout(provider.url, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -245,12 +351,27 @@ async function tryOpenAIProvider(provider, messages, system, tried) {
           }),
         });
         if (upstream.ok && upstream.body) {
+          const contentType = upstream.headers?.get?.('content-type') || '';
+          // Some providers answer 200 with a JSON error/completion instead
+          // of SSE. Extract text if present; otherwise treat as a failure
+          // and fall through to the next model/key/provider.
+          if (contentType.includes('application/json')) {
+            const data = await upstream.json().catch(() => null);
+            const text = data?.choices?.[0]?.message?.content
+              || data?.choices?.[0]?.delta?.content || '';
+            if (text) return sseResponse(sseText(text));
+            console.error(
+              `[${provider.name}] key #${keyIndex + 1}/${keys.length} non-SSE JSON without content model=${model}`,
+            );
+            lastError = { status: 'non-sse', model };
+            continue;
+          }
           if (keyIndex > 0 || tried.length) {
             console.error(
               `[${provider.name}] key #${keyIndex + 1} succeeded after earlier failure(s)`,
             );
           }
-          return sseResponse(upstream.body);
+          return sseResponse(guardedSseStream(upstream.body));
         }
         const snippet = (await upstream.text().catch(() => '')).slice(0, 300);
         console.error(
@@ -263,7 +384,7 @@ async function tryOpenAIProvider(provider, messages, system, tried) {
         console.error(
           `[${provider.name}] key #${keyIndex + 1}/${keys.length} fetch failed model=${model} error=${err?.message || err}`,
         );
-        lastError = { status: 'network', model };
+        lastError = { status: err?.code === 'UPSTREAM_TIMEOUT' ? 'timeout' : 'network', model };
       }
     }
   }
@@ -288,7 +409,7 @@ async function tryGemini(messages, system, tried) {
     keysTried++;
     for (const model of models) {
       try {
-        const res = await fetch(
+        const res = await fetchWithTimeout(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${keys[keyIndex]}`,
           {
             method: 'POST',
@@ -325,7 +446,7 @@ async function tryGemini(messages, system, tried) {
         console.error(
           `[gemini] key #${keyIndex + 1}/${keys.length} fetch failed model=${model} error=${err?.message || err}`,
         );
-        lastError = { status: 'network', model };
+        lastError = { status: err?.code === 'UPSTREAM_TIMEOUT' ? 'timeout' : 'network', model };
       }
     }
   }
@@ -334,6 +455,9 @@ async function tryGemini(messages, system, tried) {
 }
 
 export default async function handler(req) {
+  if (!isAllowedOrigin(getOrigin(req))) {
+    return jsonResponse({ error: 'Forbidden origin' }, 403);
+  }
   // Honest UI status: which providers actually have keys configured
   // (names + counts only, never values). Cheap, so not rate-limited.
   if (req.method === 'GET') {
@@ -366,8 +490,9 @@ export default async function handler(req) {
     return jsonResponse({ error: validated.error }, validated.status);
   }
   const messages = validated.messages;
-  const mode = body.mode || 'chat';
-  const system = SYSTEM_PROMPTS[mode] || SYSTEM_PROMPTS.chat;
+  const modeCheck = validateMode(body?.mode);
+  if (!modeCheck.mode) return jsonResponse({ error: modeCheck.error }, modeCheck.status);
+  const system = SYSTEM_PROMPTS[modeCheck.mode];
 
   const tried = []; // providers that were configured but failed
   for (const provider of OPENAI_PROVIDERS) {
@@ -401,11 +526,16 @@ export default async function handler(req) {
 // (and `config`) above, so this does not change the deployed handler.
 export const __internals = {
   validateMessages,
+  validateMode,
+  isAllowedOrigin,
+  getOrigin,
+  fetchWithTimeout,
+  guardedSseStream,
   checkRateLimit,
   getClientIp,
   providerStatus,
   resetRateLimits: () => rateLimitStore.clear(),
-  limits: { MAX_MESSAGES, MAX_MESSAGE_CHARS, MAX_TOTAL_CHARS, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS },
+  limits: { MAX_MESSAGES, MAX_MESSAGE_CHARS, MAX_TOTAL_CHARS, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS, UPSTREAM_TIMEOUT_MS, STREAM_IDLE_TIMEOUT_MS },
   models: {
     groq: OPENAI_PROVIDERS.find((p) => p.name === 'groq').models,
     cerebras: OPENAI_PROVIDERS.find((p) => p.name === 'cerebras').models,

@@ -1,15 +1,56 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
+
+/** Animated KPI counter: parses the first number out of a formatted value
+ *  ("$1,234", "94.2%", "48 days") and counts to it, preserving affixes. */
+export function AnimatedValue({ value, className = '' }: { value: string; className?: string }) {
+  const match = value.match(/-?[\d,]+(?:\.\d+)?/);
+  const target = match ? parseFloat(match[0].replace(/,/g, '')) : NaN;
+  const decimals = match?.[0].includes('.') ? match[0].split('.')[1].length : 0;
+  const [shown, setShown] = useState(0);
+  const raf = useRef(0);
+  useEffect(() => {
+    if (!Number.isFinite(target)) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setShown(target); return; }
+    const start = performance.now();
+    const duration = 750;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(target * eased);
+      if (t < 1) raf.current = requestAnimationFrame(tick);
+    };
+    raf.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf.current);
+  }, [target]);
+  if (!match || !Number.isFinite(target)) return <span className={className}>{value}</span>;
+  const formatted = shown.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return <span className={className}>{value.slice(0, match.index)}{formatted}{value.slice((match.index ?? 0) + match[0].length)}</span>;
+}
+
+export function Skeleton({ className = 'h-24' }: { className?: string }) {
+  return <div aria-hidden className={`skeleton ${className}`} />;
+}
+
+export function EmptyState({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="rounded-3xl border border-dashed border-sand bg-white/60 px-8 py-12 text-center">
+      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-aurora-soft font-display text-2xl font-bold text-teal">◐</div>
+      <h3 className="mt-4 font-display text-xl font-bold text-teal">{title}</h3>
+      <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-ink/55">{body}</p>
+    </div>
+  );
+}
 
 export function Page({ title, sub, badge, children }: { title: string; sub: string; badge?: string; children: ReactNode }) {
   return (
-    <div className="h-full overflow-y-auto px-8 py-8">
+    <div className="h-full overflow-y-auto px-4 py-6 sm:px-8 sm:py-10">
       <div className="mx-auto max-w-6xl">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-3xl font-bold text-teal">{title}</h2>
-            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink/60">{sub}</p>
+            <h2 className="font-display text-3xl font-bold leading-tight text-teal sm:text-4xl">{title}</h2>
+            <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-ink/60">{sub}</p>
           </div>
-          {badge && <span className="rounded-full bg-amber/20 px-3.5 py-1.5 text-xs font-extrabold text-teal">{badge}</span>}
+          {badge && <span className="rounded-full border border-amber/40 bg-amber/15 px-4 py-1.5 text-xs font-extrabold uppercase tracking-wider text-teal shadow-cozy">{badge}</span>}
         </div>
         {children}
       </div>
@@ -25,7 +66,7 @@ export function NumField({ label, value, set, step = 1, suffix }: { label: strin
   return (
     <label className="block">
       <span className="mb-1.5 block text-xs font-extrabold uppercase tracking-wide text-ink/50">{label}</span>
-      <div className="flex items-center gap-2 rounded-2xl border border-sand bg-cream px-4 py-3 focus-within:border-amber">
+      <div className="flex items-center gap-2 rounded-2xl border border-sand bg-white/80 px-4 py-3 shadow-inner transition focus-within:border-aurora-violet focus-within:ring-4 focus-within:ring-aurora-violet/15">
         <input type="number" value={value} step={step} onChange={(e) => set(parseFloat(e.target.value) || 0)}
           className="w-full bg-transparent font-bold text-teal outline-none" />
         {suffix && <span className="whitespace-nowrap text-xs font-semibold text-ink/40">{suffix}</span>}
@@ -36,9 +77,9 @@ export function NumField({ label, value, set, step = 1, suffix }: { label: strin
 
 export function Metric({ label, value, note, accent }: { label: string; value: string; note?: string; accent?: boolean }) {
   return (
-    <div className={`rounded-3xl border p-5 shadow-cozy ${accent ? 'border-amber/60 bg-aurora-soft' : 'glass'}`}>
-      <div className="text-xs font-extrabold uppercase tracking-wide text-ink/45">{label}</div>
-      <div className="mt-1 font-display text-3xl font-bold text-teal">{value}</div>
+    <div className={`hover-lift rounded-3xl border p-5 shadow-cozy ${accent ? 'border-amber/50 bg-aurora-soft gold-ring' : 'glass'}`}>
+      <div className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-ink/45">{label}</div>
+      <div className="mt-1.5 font-display text-[2rem] font-bold leading-none text-teal"><AnimatedValue value={value} /></div>
       {note && <div className="mt-1 text-xs font-semibold text-ink/45">{note}</div>}
     </div>
   );

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  eoq, safetyStock, abcAnalysis, landedCost,
+  eoq, eoqCurve, zScore, safetyStock, abcAnalysis, ABC_CUTOFFS, cbmCalc, IATA_KG_PER_CBM, landedCost,
   sopScenario, mrpNet, forecastAccuracy, warehouseCapacity,
   applyResolvedExceptions, controlKpis, statusFromRisk,
 } from '../src/calc.ts';
@@ -195,4 +195,46 @@ test('regression: safety stock / ROP and ABC classes unchanged', () => {
   close(ss.reorderPoint, 700 + ss.safetyStock);
   const abc = abcAnalysis([{ sku: 'A', value: 80 }, { sku: 'B', value: 15 }, { sku: 'C', value: 5 }]);
   assert.deepEqual(abc.map((r) => r.cls), ['A', 'B', 'C']);
+});
+
+
+/* ---------- Guards: zero / negative / NaN inputs never explode ---------- */
+test('guard: eoq with zero/negative/NaN inputs returns safe zeros', () => {
+  for (const args of [[0, 180, 4.2], [12000, 0, 4.2], [12000, 180, 0], [-5, 180, 4.2], [NaN, 180, 4.2], [12000, Infinity, 4.2]]) {
+    const r = eoq(...args);
+    for (const v of Object.values(r)) assert.ok(Number.isFinite(v), JSON.stringify(args));
+    assert.equal(r.q, 0);
+  }
+  assert.deepEqual(eoqCurve(12000, 180, 0), []);
+  const curve = eoqCurve(10, 1, 100); // tiny EOQ: qty must never round to 0
+  assert.ok(curve.every((pt) => pt.qty >= 1 && Number.isFinite(pt.total)));
+});
+
+test('guard: zScore clamps 0% and 100% service levels to finite values', () => {
+  for (const p of [0, 1, -1, 2, NaN]) assert.ok(Number.isFinite(zScore(p)), String(p));
+  close(zScore(0.95), 1.6449, 1e-3);
+  const ss = safetyStock({ dailyDemand: 100, demandStd: 25, leadTime: 7, leadTimeStd: 2, serviceLevel: 1 });
+  assert.ok(Number.isFinite(ss.safetyStock) && Number.isFinite(ss.reorderPoint));
+  const neg = safetyStock({ dailyDemand: -100, demandStd: -25, leadTime: -7, leadTimeStd: -2, serviceLevel: 0.95 });
+  assert.equal(neg.safetyStock, 0);
+  assert.equal(neg.reorderPoint, 0);
+});
+
+test('guard: ABC cutoffs are 70/90 and CBM uses exact IATA factor', () => {
+  assert.deepEqual(ABC_CUTOFFS, { a: 0.7, b: 0.9 });
+  close(IATA_KG_PER_CBM, 166.6667, 1e-3);
+  const cbm = cbmCalc(60, 40, 40, 420, 2600);
+  close(cbm.cbm, 40.32, 1e-9);
+  close(cbm.volWeightAir, 40.32 * (1_000_000 / 6_000), 1e-6);
+  const zero = cbmCalc(0, -1, NaN, 0, -5);
+  assert.equal(zero.cbm, 0);
+  assert.equal(zero.chargeable, 0);
+});
+
+test('guard: MRP clamps negative demand/stock/lot inputs', () => {
+  const r = mrpNet({ demand: -100, safetyStock: -50, onHand: -10, openPo: -5, scheduledReceipts: NaN, lotSize: -250 });
+  assert.equal(r.grossRequirement, 0);
+  assert.equal(r.netRequirement, 0);
+  assert.equal(r.plannedOrder, 0);
+  assert.ok(Number.isFinite(r.projectedStock));
 });

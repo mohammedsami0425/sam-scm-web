@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Copy, Check, Ship, Plane, TrainFront, Truck } from 'lucide-react';
 import { BarChart, Bar as RBar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
 import { Page, Card, NumField, Metric, Tabs, Bar, SampleNote } from './ui';
 import { cbmCalc, freightModes, fmt, money, warehouseCapacity } from './calc';
 import { SUPPLIERS } from './demo';
 import { INCOTERMS } from './data';
+import { consumeBridge, sendBridge } from './bridge';
 
 export function ProcurementView() {
   const [tab, setTab] = useState<'scorecard' | 'should' | 'rfq'>('scorecard');
@@ -224,16 +225,16 @@ export function LogisticsView() {
       {tab === 'cbm' && (
         <div className="rise mt-6 space-y-6">
           <Card><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <NumField label="Carton length" value={box.l} set={(n) => setBox({ ...box, l: n })} suffix="cm" />
-            <NumField label="Carton width" value={box.w} set={(n) => setBox({ ...box, w: n })} suffix="cm" />
-            <NumField label="Carton height" value={box.h} set={(n) => setBox({ ...box, h: n })} suffix="cm" />
+            <NumField label="Carton length (cm)" value={box.l} set={(n) => setBox({ ...box, l: n })} suffix="cm" />
+            <NumField label="Carton width (cm)" value={box.w} set={(n) => setBox({ ...box, w: n })} suffix="cm" />
+            <NumField label="Carton height (cm)" value={box.h} set={(n) => setBox({ ...box, h: n })} suffix="cm" />
             <NumField label="Cartons" value={box.qty} set={(n) => setBox({ ...box, qty: n })} />
-            <NumField label="Gross weight" value={box.weight} set={(n) => setBox({ ...box, weight: n })} suffix="kg" />
-          </div></Card>
+            <NumField label="Total gross weight — all cartons (kg)" value={box.weight} set={(n) => setBox({ ...box, weight: n })} suffix="kg total" />
+          </div><p className="mt-3 text-xs font-semibold text-ink/45">Dimensions in centimetres per carton; weight is the total for the whole shipment, not per carton. Air volumetric weight uses the IATA factor 6,000 cm³/kg = 166.67 kg/CBM.</p></Card>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Total volume" value={`${fmt(cbm.cbm, 2)} CBM`} accent />
             <Metric label="Per carton" value={`${fmt(cbm.cbmEach, 3)} CBM`} />
-            <Metric label="Air volumetric wt" value={`${fmt(cbm.volWeightAir)} kg`} note="167 kg/CBM (IATA)" />
+            <Metric label="Air volumetric wt" value={`${fmt(cbm.volWeightAir)} kg`} note="166.67 kg/CBM · IATA 6,000 cm³/kg" />
             <Metric label="Air chargeable wt" value={`${fmt(cbm.chargeable)} kg`} accent note="max(actual, volumetric)" />
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -272,6 +273,10 @@ export function LogisticsView() {
                     <div className="flex justify-between"><span className="text-ink/55">Est. cost</span><strong className="text-teal">{money(m.cost)}</strong></div>
                     <div className="flex justify-between"><span className="text-ink/55">CO₂</span><strong className="text-teal">{fmt(m.co2)} kg</strong></div>
                   </div>
+                  <button onClick={() => sendBridge('freight-to-landed', { freight: Math.round(m.cost) }, '#/inventory', `${m.mode} freight ${money(m.cost)} → Landed cost`)}
+                    className="mt-3 w-full rounded-full bg-aurora px-3 py-2 text-xs font-extrabold text-white shadow-glow transition hover:opacity-90">
+                    ⇄ Use in landed cost →
+                  </button>
                   <div className="mt-3 flex gap-2">
                     {fastest && <span className="rounded-full bg-amber px-2.5 py-1 text-[11px] font-extrabold text-teal-deep">FASTEST</span>}
                     {cheapest && <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700">CHEAPEST</span>}
@@ -304,6 +309,11 @@ export function LogisticsView() {
 
 export function WarehouseView() {
   const [tab, setTab] = useState<'slotting' | 'capacity' | 'pick'>('slotting');
+  const [bridge, setBridge] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    const b = consumeBridge('eoq-to-warehouse');
+    if (b) { setBridge(b); setTab('capacity'); }
+  }, []);
   const [cap, setCap] = useState({ area: 12000, height: 10, utilisation: 78, palletFootprint: 1.44, levelPitch: 1.8 });
   const [pick, setPick] = useState({ lines: 8400, pickers: 14, hours: 7.5, accuracy: 99.7, costPerHour: 19 });
 
@@ -325,6 +335,13 @@ export function WarehouseView() {
 
   return (
     <Page title="Warehouse Studio" sub="Slot by velocity, size capacity honestly, and know your true cost per pick line." badge="Operations excellence">
+      {bridge && (
+        <p className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-700">
+          ⇄ EOQ bridge received: average inventory {fmt(bridge.avgInventory)} units (EOQ {fmt(bridge.eoqQty)}).
+          At 500 units/pallet that is ≈ {fmt(Math.ceil(bridge.avgInventory / 500))} pallet positions of cycle stock —
+          check it against capacity below (plan at 85% occupancy).
+        </p>
+      )}
       <Tabs tab={tab} setTab={setTab} tabs={[
         { id: 'slotting', label: 'ABC Slotting' }, { id: 'capacity', label: 'Capacity Planner' }, { id: 'pick', label: 'Pick Productivity' },
       ]} />

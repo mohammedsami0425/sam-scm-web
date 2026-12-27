@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   MessageSquare, Calculator, Ship, Radar, Handshake, Warehouse, CalendarRange,
   BarChart3, Briefcase, BookOpen, ChevronRight, AlertTriangle, CheckCircle2,
@@ -8,6 +8,7 @@ import { LineChart, Line, AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveCont
 import { Page, Card, NumField, Metric, Tabs, Bar, SampleNote } from './ui';
 import { eoq, eoqCurve, safetyStock, abcAnalysis, inventoryHealth, landedCost, fmt, money, applyResolvedExceptions, controlKpis, type DutyBase } from './calc';
 import { TICKER, SHIPMENTS, EXCEPTIONS, FORECAST } from './demo';
+import { consumeBridge, sendBridge } from './bridge';
 
 export type View = 'home' | 'copilot' | 'inventory' | 'control' | 'procurement' | 'logistics' | 'warehouse' | 'sop' | 'analytics' | 'career' | 'knowledge';
 
@@ -185,11 +186,22 @@ export function InventoryView() {
   }).filter((i) => i.sku)), [abcText]);
   const health = inventoryHealth(cogs, avgInv);
   const landed = landedCost(lc);
+  const [bridgeNote, setBridgeNote] = useState('');
+  useEffect(() => {
+    const b = consumeBridge('freight-to-landed');
+    if (b?.freight) {
+      setLc((prev) => ({ ...prev, freight: Math.round(b.freight) }));
+      setTab('landed');
+      setBridgeNote(`Freight bridge received: ${money(b.freight)} from Logistics & Trade applied below.`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const fillRate = demanded > 0 ? (filled / demanded) * 100 : 0;
   const otif = orders > 0 ? (otifOrders / orders) * 100 : 0;
 
   return (
     <Page title="Inventory Suite" sub="Six professional calculators — EOQ, safety stock, ABC, DIO/turns, fill rate & OTIF, landed cost. Real formulas, computed in your browser, always on." badge="Zero quota · Always on">
+      {bridgeNote && <p className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-700">⇄ {bridgeNote}</p>}
       <Tabs tab={tab} setTab={setTab} tabs={[
         { id: 'eoq', label: 'EOQ' }, { id: 'safety', label: 'Safety Stock + ROP' }, { id: 'abc', label: 'ABC Analysis' },
         { id: 'health', label: 'DIO & Turns' }, { id: 'fill', label: 'Fill Rate & OTIF' }, { id: 'landed', label: 'Landed Cost' },
@@ -201,7 +213,7 @@ export function InventoryView() {
             <NumField label="Annual demand" value={demand} set={setDemand} suffix="units/yr" />
             <NumField label="Order cost" value={orderCost} set={setOrderCost} suffix="$/order" />
             <NumField label="Holding cost" value={holding} set={setHolding} step={0.1} suffix="$/unit/yr" />
-          </div></Card>
+          </div>{(demand <= 0 || orderCost <= 0 || holding <= 0) && <p className="mt-3 text-xs font-bold text-clay">Enter demand, order cost and holding cost above zero to calculate EOQ.</p>}</Card>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="EOQ" value={`${fmt(e.q)} units`} accent />
             <Metric label="Orders / year" value={fmt(e.ordersPerYear, 1)} />
@@ -212,6 +224,10 @@ export function InventoryView() {
             <Metric label="Average inventory" value={`${fmt(e.avgInventory)} units`} />
             <Metric label="At optimum" value="Ordering = Holding" note="The EOQ balance point" />
           </div>
+          <button onClick={() => sendBridge('eoq-to-warehouse', { avgInventory: Math.round(e.avgInventory), eoqQty: Math.round(e.q) }, '#/warehouse', `EOQ avg inventory ${Math.round(e.avgInventory)} units → Warehouse capacity`)}
+            className="rounded-full bg-aurora px-5 py-3 text-sm font-extrabold text-white shadow-glow transition hover:opacity-90">
+            ⇄ Size the warehouse for this EOQ →
+          </button>
           <Card>
             <h3 className="mb-4 font-display text-lg font-bold text-teal">Cost curve — total cost is lowest at EOQ</h3>
             <ResponsiveContainer width="100%" height={300}>
@@ -248,6 +264,10 @@ export function InventoryView() {
             <Metric label="Reorder point" value={`${fmt(ss.reorderPoint)} units`} accent />
             <Metric label="Z score" value={fmt(ss.z, 2)} />
           </div>
+          <button onClick={() => sendBridge('safety-to-mrp', { safetyStock: Math.round(ss.safetyStock), reorderPoint: Math.round(ss.reorderPoint) }, '#/mrp', `Safety stock ${Math.round(ss.safetyStock)} units → MRP netting`)}
+            className="rounded-full bg-aurora px-5 py-3 text-sm font-extrabold text-white shadow-glow transition hover:opacity-90">
+            ⇄ Feed this safety stock into MRP →
+          </button>
           <Card className="text-sm leading-relaxed">
             <strong className="text-teal">How to read it:</strong> when stock hits <strong>{fmt(ss.reorderPoint)} units</strong>, place the order.
             The <strong>{fmt(ss.safetyStock)} units</strong> of safety stock absorb demand + lead-time variability at {service}% service.
@@ -281,11 +301,25 @@ export function InventoryView() {
                 ))}
               </tbody>
             </table>
-            <p className="border-t border-sand bg-cream px-5 py-3.5 text-xs text-ink/55">A ≈ top 70% of value — tight control, frequent review. B ≈ next 20%. C ≈ last 10% — simple min/max rules.</p>
+            <p className="border-t border-sand bg-cream px-5 py-3.5 text-xs text-ink/55">Cutoffs used here: <strong>A = first 70%</strong> of cumulative value (tight control, frequent review) · <strong>B = next 20%</strong> (70–90%) · <strong>C = last 10%</strong> (90–100%, simple min/max rules).</p>
           </div>
         </div>
       )}
 
+      {tab === 'abc' && (
+        <Card className="mt-6">
+          <h3 className="font-display text-lg font-bold text-teal">⇄ ABC → service-level policy</h3>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            {([['A', 98, 'Never stock out — premium buffer'], ['B', 95, 'Balanced buffer'], ['C', 90, 'Lean — accept occasional gaps']] as const).map(([cls, level, note]) => (
+              <button key={cls} onClick={() => { setService(level); setTab('safety'); }}
+                className="rounded-2xl border border-sand bg-cream px-4 py-3 text-left transition hover:border-amber">
+                <span className="font-display text-xl font-bold text-teal">Class {cls} → {level}%</span>
+                <span className="block text-xs font-semibold text-ink/55">{note}. Click to size safety stock.</span>
+              </button>
+            ))}
+          </div>
+        </Card>
+      )}
       {tab === 'health' && (
         <div className="rise mt-6 space-y-6">
           <Card><div className="grid gap-4 sm:grid-cols-2">
@@ -460,7 +494,7 @@ export function ControlView() {
                     <td className="px-6 py-3.5">{s.value}</td>
                     <td className="px-6 py-3.5"><div className="w-24"><Bar pct={s.risk} color={s.risk > 70 ? 'bg-clay' : s.risk > 40 ? 'bg-amber' : 'bg-emerald-500'} /></div>
                       <span className="text-xs font-bold text-ink/50">{s.risk}/100</span></td>
-                    <td className="px-6 py-3.5"><span className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                    <td className="px-6 py-3.5"><span className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-extrabold ${
                       s.status === 'Delayed' ? 'bg-clay/15 text-clay' : s.status === 'At risk' ? 'bg-amber/25 text-teal' : 'bg-emerald-100 text-emerald-700'}`}>{s.status}</span></td>
                   </tr>
                 ))}

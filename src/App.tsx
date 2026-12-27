@@ -10,6 +10,9 @@ import {
 } from './pages4';
 import { OrbitHome, Role } from './pages5';
 import { InnovationLabView, LAB_TOOLS } from './pages6';
+import { YourDataView } from './yourdata';
+import { WarRoomView } from './warroom';
+import { ErrorBoundary } from './ErrorBoundary';
 import { GROUPS, Group, MODULES, View, moduleById } from './modules';
 import { LogoMark } from './ui';
 
@@ -186,6 +189,20 @@ export default function App() {
     if (window.location.hash !== h) window.location.hash = h;
   }
 
+  function explainThisScreen() {
+    const main = document.querySelector('main');
+    const excerpt = (main?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 1800);
+    const prompt = [
+      `Explain this ORBIT SCM screen to me: ${current.label} (${current.group}).`,
+      `Module purpose: ${current.desc}.`,
+      excerpt ? `Visible screen context (sample data unless stated): "${excerpt}"` : '',
+      'Structure your answer: 1) What am I looking at, 2) The 3 numbers that matter most and why,',
+      '3) What decision this screen drives, 4) My next action in the next 10 minutes.',
+      'Be specific to the numbers on screen, not generic SCM theory.',
+    ].filter(Boolean).join('\n');
+    go('copilot', prompt);
+  }
+
   function setRole(r: Role) { setRoleState(r); localStorage.setItem(ROLE_KEY, r); }
 
   function toggleFavourite(v: View) {
@@ -209,7 +226,7 @@ export default function App() {
         <button aria-label="Close navigation" onClick={() => setDrawerOpen(false)}
           className="fixed inset-0 z-30 bg-teal-deep/60 backdrop-blur-sm md:hidden" />
       )}
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col overflow-hidden bg-teal-deep text-cream shadow-lift transition-transform duration-300 md:static md:z-auto md:max-w-none md:translate-x-0 md:shadow-none ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col overflow-hidden border-r border-white/10 bg-gradient-to-b from-teal-deep via-[#0A1738] to-teal-deep text-cream shadow-lift transition-transform duration-300 md:static md:z-auto md:max-w-none md:translate-x-0 md:shadow-none ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <button onClick={() => setDrawerOpen(false)} aria-label="Close navigation"
           className="absolute right-4 top-6 z-10 rounded-xl p-2 text-cream/70 transition hover:bg-white/10 hover:text-cream md:hidden">
           <X size={19} />
@@ -242,7 +259,7 @@ export default function App() {
                 </button>
                 {!isCollapsed && MODULES.filter((m) => m.group === group).map((m) => (
                   <button key={m.id} onClick={() => go(m.id)}
-                    className={`group mb-0.5 flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold transition ${view === m.id ? 'bg-aurora text-white shadow-glow' : 'text-cream/85 hover:translate-x-0.5 hover:bg-white/8'}`}>
+                    className={`group relative mb-0.5 flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold transition ${view === m.id ? 'bg-aurora text-white shadow-glow' : 'text-cream/80 hover:translate-x-1 hover:bg-white/10 hover:text-cream'}`}>
                     <m.icon size={17} className="shrink-0" />
                     <span className="flex-1 text-left">{m.label}</span>
                     {favourites.includes(m.id) && <Pin size={12} className={view === m.id ? 'text-white/90' : 'text-aurora-teal'} />}
@@ -281,25 +298,30 @@ export default function App() {
               className="shrink-0 rounded-xl border border-sand bg-white/80 p-2 text-teal transition hover:border-aurora-violet md:hidden">
               <Menu size={18} />
             </button>
-            <span className="hidden md:inline">ORBIT SCM</span> <ChevronRight size={15} className="hidden shrink-0 md:block" />
-            <span className="hidden sm:inline">{current.group}</span> <ChevronRight size={15} className="hidden shrink-0 sm:block" />
-            <span className="aurora-text truncate font-extrabold">{current.label}</span>
+            <span className="hidden whitespace-nowrap xl:inline">ORBIT SCM</span> <ChevronRight size={15} className="hidden shrink-0 md:block" />
+            <span className="hidden whitespace-nowrap lg:inline">{current.group}</span> <ChevronRight size={15} className="hidden shrink-0 sm:block" />
+            <span className="aurora-text truncate whitespace-nowrap font-extrabold">{current.label}</span>
           </div>
           <button onClick={() => { setPaletteOpen(true); setQuery(''); }}
-            className="hidden min-w-64 items-center gap-2.5 rounded-full border border-sand bg-white/80 px-4 py-2.5 text-sm font-semibold text-ink/45 transition hover:border-aurora-violet md:flex">
-            <Search size={15} /> Search modules, tools, KPIs…
+            className="hidden min-w-52 items-center gap-2.5 whitespace-nowrap rounded-full border border-sand bg-white/80 px-4 py-2.5 text-sm font-semibold text-ink/45 transition hover:border-aurora-violet md:flex">
+            <Search size={15} /> Search modules…
             <span className="ml-auto rounded-md border border-sand px-1.5 py-0.5 text-[10px] font-extrabold">Ctrl K</span>
           </button>
           <div className="flex shrink-0 items-center gap-2.5 text-xs font-extrabold">
+            <button onClick={explainThisScreen} title="Send this screen's context to the AI Copilot"
+              className="flex items-center gap-1.5 rounded-full bg-aurora px-3.5 py-2 text-white shadow-glow transition hover:opacity-90">
+              <Sparkles size={13} /> <span className="hidden sm:inline">Explain this screen</span><span className="sm:hidden">Explain</span>
+            </button>
             <span title={aiLabel} className="flex max-w-[46vw] items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 py-1.5 text-teal sm:max-w-none">
               <span className={`h-2 w-2 shrink-0 rounded-full ${aiStatus.state === 'ready' ? 'pulse-dot bg-emerald-500' : aiStatus.state === 'loading' ? 'pulse-dot bg-amber' : 'bg-red-400'}`} />
               <span className="truncate">{aiLabel}</span>
             </span>
-            <span className="hidden items-center gap-1.5 rounded-full bg-aurora px-3.5 py-1.5 text-white shadow-glow lg:flex"><Calculator size={13} /> 23 modules + 50 concept tools</span>
+            <span className="hidden items-center gap-1.5 whitespace-nowrap rounded-full bg-aurora px-3.5 py-1.5 text-white shadow-glow 2xl:flex"><Calculator size={13} /> 25 modules + 50 concept tools</span>
           </div>
         </header>
 
         <div className="min-h-0 flex-1">
+          <ErrorBoundary key={view}>
           {view === 'home' && <OrbitHome go={go} userName={user.name} role={role} setRole={setRole} favourites={favourites} toggleFavourite={toggleFavourite} recents={recents} />}
           {view === 'copilot' && <CopilotView seed={seed} />}
           {view === 'inventory' && <InventoryView />}
@@ -323,7 +345,10 @@ export default function App() {
           {view === 'masterdata' && <MasterDataView />}
           {view === 'network' && <NetworkView />}
           {view === 'coldchain' && <ColdChainView />}
+          {view === 'yourdata' && <YourDataView />}
+          {view === 'warroom' && <WarRoomView />}
           {view === 'lab' && <InnovationLabView seed={labSeed} />}
+          </ErrorBoundary>
         </div>
       </main>
 

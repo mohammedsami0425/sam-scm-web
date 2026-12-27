@@ -3,7 +3,12 @@ import { Eye, EyeOff, Lock, Mail, User, Globe2, Zap, ShieldCheck, ArrowRight, Sp
 import { LogoMark } from './ui';
 
 export interface SessionUser { name: string; email: string; guest?: boolean }
-interface Account { name: string; email: string; salt: string; hash: string; created: number }
+interface Account {
+  name: string; email: string; salt: string; hash: string; created: number;
+  /** Absent on pre-PBKDF2 accounts (legacy salted SHA-256); migrated on login. */
+  algo?: 'pbkdf2-sha256' | 'sha256';
+  iterations?: number;
+}
 
 const ACCOUNTS_KEY = 'sam-scm-accounts';
 const SESSION_KEY = 'sam-scm-session';
@@ -13,9 +18,41 @@ function loadAccounts(): Account[] {
 }
 function saveAccounts(a: Account[]) { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(a)); }
 
+const PBKDF2_ITERATIONS = 600_000; // OWASP guidance for PBKDF2-HMAC-SHA256
+
+const toHex = (buf: ArrayBuffer) =>
+  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (hex: string) =>
+  new Uint8Array((hex.match(/.{2}/g) || []).map((b) => parseInt(b, 16)));
+
+/** Legacy hash, kept only to verify + migrate pre-PBKDF2 demo accounts. */
 async function sha256(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return toHex(buf);
+}
+
+/** PBKDF2-HMAC-SHA256 via Web Crypto — deliberately slow to brute-force,
+ *  unlike a single SHA-256 round. Salt is per-account random hex. */
+async function pbkdf2(password: string, saltHex: string, iterations = PBKDF2_ITERATIONS): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: fromHex(saltHex), iterations }, key, 256,
+  );
+  return toHex(bits);
+}
+
+async function hashNewPassword(password: string): Promise<Pick<Account, 'salt' | 'hash' | 'algo' | 'iterations'>> {
+  const salt = makeSalt();
+  return { salt, hash: await pbkdf2(password, salt), algo: 'pbkdf2-sha256', iterations: PBKDF2_ITERATIONS };
+}
+
+async function verifyPassword(account: Account, password: string): Promise<boolean> {
+  if (account.algo === 'pbkdf2-sha256') {
+    return (await pbkdf2(password, account.salt, account.iterations || PBKDF2_ITERATIONS)) === account.hash;
+  }
+  return (await sha256(account.salt + ':' + password)) === account.hash;
 }
 function makeSalt(): string {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -75,25 +112,27 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
     try {
       if (mode === 'signup') {
         if (existing) { setError('An account with this email already exists. Sign in instead.'); return; }
-        const salt = makeSalt();
-        const hash = await sha256(salt + ':' + password);
-        const account: Account = { name: name.trim(), email: em, salt, hash, created: Date.now() };
+        const hashed = await hashNewPassword(password);
+        const account: Account = { name: name.trim(), email: em, ...hashed, created: Date.now() };
         saveAccounts([...accounts, account]);
         const user = { name: account.name, email: em };
         storeSession(user, remember);
         onLogin(user);
       } else if (mode === 'login') {
         if (!existing) { setError('No account found for this email. Create one — it takes 20 seconds.'); return; }
-        const hash = await sha256(existing.salt + ':' + password);
-        if (hash !== existing.hash) { setError('Incorrect password. Check it and try again, or reset it below.'); return; }
+        if (!(await verifyPassword(existing, password))) { setError('Incorrect password. Check it and try again, or reset it below.'); return; }
+        // Graceful migration: legacy SHA-256 accounts are re-hashed with
+        // PBKDF2 on first successful login; no password reset needed.
+        if (existing.algo !== 'pbkdf2-sha256') {
+          Object.assign(existing, await hashNewPassword(password));
+          saveAccounts(accounts);
+        }
         const user = { name: existing.name, email: em };
         storeSession(user, remember);
         onLogin(user);
       } else {
         if (!existing) { setError('No account found for this email on this device.'); return; }
-        const salt = makeSalt();
-        existing.salt = salt;
-        existing.hash = await sha256(salt + ':' + newPassword);
+        Object.assign(existing, await hashNewPassword(newPassword));
         saveAccounts(accounts);
         setNotice('Password reset. Sign in with your new password.');
         setMode('login'); setPassword('');
@@ -113,8 +152,8 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
     <div className="flex min-h-screen">
       {/* Brand panel */}
       <div className="relative hidden w-[46%] shrink-0 flex-col justify-between overflow-hidden bg-teal-deep p-12 text-cream lg:flex">
-        <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-aurora-violet/30 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-40 -left-24 h-96 w-96 rounded-full bg-aurora-teal/25 blur-3xl" />
+        <div className="hero-grid pointer-events-none absolute inset-0" /><div className="aurora-orb pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-aurora-violet/35 blur-3xl" />
+        <div className="aurora-orb pointer-events-none absolute -bottom-40 -left-24 h-96 w-96 rounded-full bg-aurora-teal/30 blur-3xl" style={{ animationDelay: '-7s' }} />
         <div className="relative flex items-center gap-3">
           <LogoMark size={50} />
           <span>
@@ -127,7 +166,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
           <div className="inline-flex items-center gap-2 rounded-full border border-cream/20 bg-cream/5 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-widest text-aurora-teal">
             <Sparkles size={13} /> Plan · Source · Make · Deliver · Return
           </div>
-          <h1 className="mt-6 font-display text-5xl font-bold leading-[1.08]">
+          <h1 className="mt-6 font-display text-6xl font-bold leading-[1.02]">
             Every supply chain<br />decision, <span className="text-amber">one command<br />center.</span>
           </h1>
           <p className="mt-5 max-w-md text-base leading-relaxed text-cream/70">
@@ -135,7 +174,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
             a demo workspace with sample data for exploring the whole operation in one place.
           </p>
           <div className="mt-9 grid max-w-md grid-cols-3 gap-4">
-            {[['23', 'modules'], ['50', 'concept lab tools'], ['Demo', 'local account']].map(([n, l]) => (
+            {[['25', 'modules'], ['50', 'concept lab tools'], ['Demo', 'local account']].map(([n, l]) => (
               <div key={l} className="rounded-2xl border border-cream/12 bg-cream/5 px-4 py-3.5">
                 <div className="font-display text-2xl font-bold text-amber">{n}</div>
                 <div className="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-cream/55">{l}</div>
@@ -153,7 +192,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
 
       {/* Form panel */}
       <div className="flex flex-1 items-center justify-center overflow-y-auto px-6 py-10">
-        <div className="rise w-full max-w-md">
+        <div className="glass rise w-full max-w-md rounded-[2rem] p-7 shadow-lift sm:p-9">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <LogoMark size={46} />
             <span className="font-display text-2xl font-bold text-teal">ORBIT SCM</span>
@@ -267,7 +306,7 @@ export function LoginPage({ onLogin }: { onLogin: (u: SessionUser) => void }) {
 
           <p className="mt-7 text-center text-[11px] leading-relaxed text-ink/40">
             Demo authentication only — your account is stored locally in this browser
-            (salted SHA-256 password hash), not on a server, so don't reuse a password
+            (PBKDF2 password hash), not on a server, so don't reuse a password
             from elsewhere. Chat messages you send are transmitted to the configured AI
             providers to generate replies; chat history is stored in this browser only.
           </p>

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Send, Sparkles, Trash2, History } from 'lucide-react';
+import { Send, Sparkles, Trash2, History, ShieldCheck, ShieldOff, ClipboardList, Presentation, AlertTriangle, Swords } from 'lucide-react';
+import { redactForAi, logAudit } from './shock';
 
 export interface Msg { role: 'user' | 'assistant'; content: string }
 
@@ -273,16 +274,18 @@ export function ChatView({ mode, title, subtitle, suggestions, seed }: {
   const [messages, setMessages] = useState<Msg[]>(() => load(mode));
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [privacy, setPrivacy] = useState(() => localStorage.getItem('orbit-privacy-shield') !== 'off');
+  const [lastRedactions, setLastRedactions] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const seeded = useRef(false);
+  const seeded = useRef<string | undefined>(undefined);
 
-  useEffect(() => { setMessages(load(mode)); seeded.current = false; }, [mode]);
+  useEffect(() => { setMessages(load(mode)); seeded.current = undefined; }, [mode]);
   useEffect(() => {
     try { localStorage.setItem(KEY(mode), JSON.stringify(messages.slice(-100))); } catch { /* quota */ }
   }, [messages, mode]);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, busy]);
   useEffect(() => {
-    if (seed && !seeded.current) { seeded.current = true; send(seed); }
+    if (seed && seeded.current !== seed) { seeded.current = seed; send(seed); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed]);
 
@@ -294,7 +297,18 @@ export function ChatView({ mode, title, subtitle, suggestions, seed }: {
     setMessages([...history, { role: 'assistant', content: '' }]);
     setBusy(true);
     try {
-      await streamChat(history, mode, (token) => {
+      let redactions = 0;
+      const outgoing = privacy
+        ? history.map((m) => {
+            if (m.role !== 'user') return m;
+            const r = redactForAi(m.content);
+            redactions += r.redactions;
+            return { ...m, content: r.text };
+          })
+        : history;
+      setLastRedactions(redactions);
+      if (privacy && redactions > 0) logAudit('Privacy Shield', `${redactions} identifier(s) redacted before AI`);
+      await streamChat(outgoing, mode, (token) => {
         setMessages((prev) => {
           const next = [...prev];
           next[next.length - 1] = { role: 'assistant', content: next[next.length - 1].content + token };
@@ -323,6 +337,13 @@ export function ChatView({ mode, title, subtitle, suggestions, seed }: {
           <p className="text-sm text-ink/60">{subtitle}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            onClick={() => { const next = !privacy; setPrivacy(next); localStorage.setItem('orbit-privacy-shield', next ? 'on' : 'off'); logAudit('Privacy Shield', next ? 'enabled' : 'disabled'); }}
+            title="Privacy Shield redacts emails, phones, amounts, codes and named parties before anything is sent to an AI provider"
+            className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${privacy ? 'bg-emerald-100 text-emerald-700' : 'border border-sand bg-white text-ink/50'}`}>
+            {privacy ? <ShieldCheck size={13} /> : <ShieldOff size={13} />}
+            Privacy Shield {privacy ? 'ON' : 'OFF'}{privacy && lastRedactions > 0 ? ` · ${lastRedactions} redacted` : ''}
+          </button>
           <span className="hidden items-center gap-1.5 rounded-full bg-cream px-3 py-1.5 text-xs font-extrabold text-ink/50 sm:flex">
             <History size={13} /> History saved on this device
           </span>
@@ -362,11 +383,35 @@ export function ChatView({ mode, title, subtitle, suggestions, seed }: {
               </div>
             </div>
           ))}
+          {!busy && messages.length > 0 && messages[messages.length - 1].role === 'assistant' && messages[messages.length - 1].content && (
+            <div className="rise flex flex-wrap gap-2 pt-1">
+              <span className="w-full text-[11px] font-extrabold uppercase tracking-[0.18em] text-ink/40">Action cards</span>
+              {[
+                { icon: ClipboardList, label: 'Turn into action checklist', prompt: 'Turn your last answer into a dated action checklist with owners and next steps.' },
+                { icon: Presentation, label: 'Boardroom summary', prompt: 'Rewrite your last answer as a 5-line boardroom summary: decision, money impact, risk, ask.' },
+                { icon: AlertTriangle, label: 'Risks & mitigations', prompt: 'What could go wrong with that plan? Give risks, early signals and mitigations.' },
+              ].map((a) => (
+                <button key={a.label} onClick={() => send(a.prompt)}
+                  className="flex items-center gap-2 rounded-full border border-sand bg-white px-4 py-2.5 text-sm font-extrabold text-teal shadow-cozy transition hover:-translate-y-0.5 hover:border-aurora-violet">
+                  <a.icon size={15} className="text-aurora-violet" /> {a.label}
+                </button>
+              ))}
+              <button onClick={() => { window.location.hash = '#/warroom'; }}
+                className="flex items-center gap-2 rounded-full bg-aurora px-4 py-2.5 text-sm font-extrabold text-white shadow-glow transition hover:opacity-90">
+                <Swords size={15} /> Stress-test in War Room
+              </button>
+            </div>
+          )}
           <div ref={bottomRef} />
         </div>
       </div>
 
       <div className="border-t border-sand bg-white/70 px-4 py-4 sm:px-8">
+        {privacy && input.trim() && redactForAi(input).redactions > 0 && (
+          <p className="mx-auto mb-2 max-w-3xl truncate text-xs font-semibold text-emerald-700">
+            🛡 Shield preview — AI will see: {redactForAi(input).text}
+          </p>
+        )}
         <form className="mx-auto flex max-w-3xl items-center gap-3" onSubmit={(e) => { e.preventDefault(); send(input); }}>
           <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask ORBIT SCM anything…"
             className="min-w-0 flex-1 rounded-full border border-sand bg-white px-5 py-3.5 text-[15px] outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20" />

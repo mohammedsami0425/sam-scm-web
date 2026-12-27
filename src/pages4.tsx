@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Leaf, ShieldAlert, ThermometerSnowflake } from 'lucide-react';
 import { Page, Card, NumField, Metric, Bar, SampleNote } from './ui';
 import { fmt, money, forecastAccuracy, mrpNet } from './calc';
+import { consumeBridge } from './bridge';
 
 const pct = (n: number, d = 1) => `${fmt(n, d)}%`;
 
@@ -72,6 +73,14 @@ export function MrpView() {
   const [safety, setSafety] = useState(120);
   const [lot, setLot] = useState(250);
   const [lead, setLead] = useState(14);
+  const [bridgeNote, setBridgeNote] = useState('');
+  useEffect(() => {
+    const b = consumeBridge('safety-to-mrp');
+    if (b?.safetyStock) {
+      setSafety(Math.round(b.safetyStock));
+      setBridgeNote(`Safety-stock bridge received: ${fmt(b.safetyStock)} units from Inventory Suite applied to MRP netting below.`);
+    }
+  }, []);
   const bom = [
     { part: 'Motor assembly', per: 1, stock: 180 },
     { part: 'Control board', per: 1, stock: 640 },
@@ -87,6 +96,7 @@ export function MrpView() {
   const planned = mrp.plannedOrder;
   return (
     <Page title="Supply & MRP" sub="Explode the bill of materials, net against stock, open POs and scheduled receipts, and see exactly what to order — and what will stop the line." badge="BOM explosion">
+      {bridgeNote && <p className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-700">⇄ {bridgeNote}</p>}
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
         <Metric label="Net requirement" value={`${fmt(net)} units`}
           note={`Demand + safety (${fmt(mrp.grossRequirement)}) − on hand, open PO & scheduled receipts (${fmt(mrp.available)})`} accent />

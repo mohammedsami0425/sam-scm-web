@@ -2,10 +2,12 @@
 
 A global SCM operating system (Vite + React + TypeScript + Tailwind + Recharts)
 organised the way supply chains actually run — **Command · Plan · Source · Make ·
-Deliver · Return · Intelligence** — with 23 modules:
+Deliver · Return · Intelligence** — with 25 modules:
 
 - **Command:** personalised Command Center (role lenses for Analyst / Manager /
-  Director, pinned tools, recents), Control Tower, AI Copilot (history saved)
+  Director, pinned tools, recents), War Room (Chaos Monkey, scenario
+  comparator, ABC-XYZ, tariff/FVA, bullwhip, ROI ticker, audit log),
+  Control Tower, AI Copilot (history saved, Privacy Shield, Explain This Screen)
 - **Plan:** Demand Planning (WMAPE/bias), S&OP/IBP Studio, Inventory Suite
   (EOQ, safety stock, ABC, DIO, landed cost), Network Design scoring
 - **Source:** Procurement Studio (scorecard, should-cost, RFQ), Risk &
@@ -16,7 +18,8 @@ Deliver · Return · Intelligence** — with 23 modules:
   comparator), Warehouse Studio, Cold Chain excursion checker
 - **Return:** Returns & Reverse triage, Sustainability Scope 3 CO₂e
 - **Intelligence:** Analytics & benchmarks, Master Data health, Knowledge
-  Base, Career Studio
+  Base, Career Studio, Your Data (upload a SKU CSV — ABC, safety stock and
+  landed cost run live in-browser via PapaParse; nothing is uploaded)
 - **Concept Lab:** 50 interactive concept mock-ups (pilot builds on client data) (Intelligence / Operations /
   Procurement / Finance / Experience / Future) — digital twin, war room,
   autonomous replenishment, carbon-aware routing, self-healing supply chain…
@@ -25,7 +28,10 @@ Ctrl+K command palette jumps to any module or Concept Lab tool. All tools run cl
 zero API quota, always on. Demo datasets are clearly labelled sample data.
 Chat streams through a provider chain (Groq → Cerebras → OpenRouter → Gemini)
 via a serverless function, so keys never reach the browser and one provider's
-limit never stops the chat. Login is demo auth (salted SHA-256, on-device);
+limit never stops the chat. The API is origin-locked to the production
+domain (+ localhost), validates mode/roles, caps payload size, rate-limits
+per IP, and times out hanging upstreams at 10s. Login is demo auth
+(PBKDF2-HMAC-SHA256, on-device; legacy accounts migrate on login);
 production connects enterprise SSO / Supabase Auth.
 
 ## Deploy on Vercel (free)
@@ -61,6 +67,7 @@ npm install
 npm run dev        # UI at http://localhost:5173 (chat needs `vercel dev` for /api)
 npm run build      # production build
 npm run preview    # preview the build
+npm test           # formula, API-security and War Room logic tests
 ```
 
 For local chat with the API route: `npm i -g vercel && vercel dev`
@@ -69,8 +76,11 @@ For local chat with the API route: `npm i -g vercel && vercel dev`
 ## Structure
 
 - `src/App.tsx` — shell: grouped nav, Ctrl+K palette, breadcrumbs, personalization
-- `src/modules.ts` — module registry (23 modules, 7 groups)
-- `src/pages1-5.tsx` — module pages; `src/auth.tsx` — login; `src/chat.tsx` — copilot chat
+- `src/modules.ts` — module registry (25 modules, 8 groups)
+- `src/pages1-6.tsx` — module pages; `src/warroom.tsx` — War Room;
+  `src/yourdata.tsx` — CSV upload analytics; `src/auth.tsx` — login;
+  `src/chat.tsx` — copilot chat; `src/shock.ts` — War Room logic;
+  `src/bridge.ts` — cross-module result bridges; `src/ErrorBoundary.tsx`
 - `src/calc.ts` — EOQ, safety stock/ROP, ABC maths (client-side)
 - `src/data.ts` — Incoterms 2020 data
 - `api/chat.js` — Vercel Edge function: provider-chain SSE streaming proxy (Groq → Cerebras → OpenRouter → Gemini, multi-key rotation)

@@ -1,6 +1,6 @@
 import { AlertTriangle, ChevronRight, Clock3, Globe2, Pin, PinOff, Radar, ShieldCheck, Sparkles, TrendingDown, TrendingUp, Zap } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Card, SampleNote } from './ui';
+import { AnimatedValue, Card, SampleNote } from './ui';
 import { EXCEPTIONS, FORECAST, TICKER } from './demo';
 import { GROUPS, MODULES, View, moduleById } from './modules';
 
@@ -42,7 +42,7 @@ export function OrbitHome({ go, userName, role, setRole, favourites, toggleFavou
         {KPIS.map((k) => (
           <div key={k.label} className="glass hover-lift rise rounded-3xl p-4 shadow-cozy">
             <div className="text-[11px] font-extrabold uppercase tracking-wide text-ink/45">{k.label}</div>
-            <div className="mt-0.5 font-display text-2xl font-bold text-teal">{k.value}</div>
+            <div className="mt-0.5 font-display text-[1.7rem] font-bold leading-none text-teal"><AnimatedValue value={k.value} /></div>
             <div className={`flex items-center gap-1 text-xs font-extrabold ${k.up ? 'text-emerald-600' : 'text-clay'}`}>
               {k.up ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{k.delta}
             </div>
@@ -159,12 +159,21 @@ export function OrbitHome({ go, userName, role, setRole, favourites, toggleFavou
         </div>
       </div>
 
-      <div className="px-8 py-8">
+      <div className="px-4 py-6 sm:px-8 sm:py-8">
         <div className="mx-auto max-w-6xl">
-          <div className="rise relative overflow-hidden rounded-[2rem] bg-teal-deep px-10 py-11 shadow-lift">
-            <div className="absolute -right-20 -top-24 h-72 w-72 rounded-full bg-aurora-violet/35 blur-3xl" />
-            <div className="absolute -bottom-28 right-44 h-64 w-64 rounded-full bg-aurora-teal/30 blur-3xl" />
-            <div className="absolute left-1/3 top-0 h-40 w-40 rounded-full bg-amber/20 blur-3xl" />
+          <div className="rise gold-ring relative overflow-hidden rounded-[2.25rem] bg-teal-deep px-6 py-12 shadow-lift sm:px-12 sm:py-16">
+            <div className="hero-grid pointer-events-none absolute inset-0" />
+            <div className="aurora-orb absolute -right-20 -top-24 h-80 w-80 rounded-full bg-aurora-violet/40 blur-3xl" />
+            <div className="aurora-orb absolute -bottom-28 right-44 h-72 w-72 rounded-full bg-aurora-teal/30 blur-3xl" style={{ animationDelay: '-6s' }} />
+            <div className="aurora-orb absolute left-1/3 top-0 h-44 w-44 rounded-full bg-amber/25 blur-3xl" style={{ animationDelay: '-11s' }} />
+            <svg aria-hidden className="pointer-events-none absolute -right-16 top-1/2 hidden -translate-y-1/2 opacity-25 lg:block" width="460" height="460" viewBox="0 0 460 460" fill="none">
+              <circle cx="230" cy="230" r="54" stroke="url(#hg)" strokeWidth="1.5" />
+              <ellipse cx="230" cy="230" rx="190" ry="78" stroke="url(#hg)" strokeWidth="1.5" transform="rotate(-24 230 230)" />
+              <ellipse cx="230" cy="230" rx="190" ry="78" stroke="rgba(255,255,255,.5)" strokeWidth="1" transform="rotate(38 230 230)" />
+              <circle cx="392" cy="148" r="7" fill="#F5A524" />
+              <circle cx="96" cy="330" r="5" fill="#14D3C5" />
+              <defs><linearGradient id="hg" x1="0" y1="0" x2="460" y2="460"><stop stopColor="#14D3C5" /><stop offset=".55" stopColor="#7C5CFF" /><stop offset="1" stopColor="#F5A524" /></linearGradient></defs>
+            </svg>
             <div className="relative">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.25em] text-aurora-teal">
@@ -177,10 +186,10 @@ export function OrbitHome({ go, userName, role, setRole, favourites, toggleFavou
                   ))}
                 </div>
               </div>
-              <h1 className="mt-4 font-display text-5xl font-bold leading-tight text-cream">
+              <h1 className="mt-5 max-w-3xl font-display text-5xl font-bold leading-[1.02] text-cream sm:text-6xl">
                 {greeting()}, <span className="aurora-text">{first}</span>.
               </h1>
-              <p className="mt-3 max-w-2xl text-lg leading-relaxed text-cream/80">
+              <p className="mt-4 max-w-2xl text-lg leading-relaxed text-cream/80 sm:text-xl">
                 {focus[role]} Plan, source, make, deliver, return — every discipline in one orbit.
               </p>
               <div className="mt-7 flex flex-wrap gap-3">
@@ -193,7 +202,7 @@ export function OrbitHome({ go, userName, role, setRole, favourites, toggleFavou
               </div>
               <div className="mt-7 flex flex-wrap gap-2.5 text-xs font-extrabold">
                 <span className="flex items-center gap-1.5 rounded-full bg-cream/10 px-3.5 py-1.5 text-cream"><Zap size={13} className="text-amber" /> Multi-engine AI, auto-failover</span>
-                <span className="flex items-center gap-1.5 rounded-full bg-cream/10 px-3.5 py-1.5 text-cream"><ShieldCheck size={13} className="text-aurora-teal" /> 23 modules + 50 lab tools · always on</span>
+                <span className="flex items-center gap-1.5 rounded-full bg-cream/10 px-3.5 py-1.5 text-cream"><ShieldCheck size={13} className="text-aurora-teal" /> 25 modules + 50 lab tools · always on</span>
                 <span className="flex items-center gap-1.5 rounded-full bg-cream/10 px-3.5 py-1.5 text-cream"><Globe2 size={13} className="text-aurora-violet" /> Press Ctrl+K — jump anywhere</span>
               </div>
             </div>

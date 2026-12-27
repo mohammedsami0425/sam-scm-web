@@ -1,6 +1,16 @@
 // Pure client-side SCM maths — zero API quota, always on.
 
+// Guard: non-finite / negative user input can never produce NaN/Infinity
+// in a chart. Invalid EOQ inputs return safe zeros (UI shows 0, not a crash).
+const finiteNonNegative = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
+
 export function eoq(demand: number, orderCost: number, holdingCost: number) {
+  demand = finiteNonNegative(demand);
+  orderCost = finiteNonNegative(orderCost);
+  holdingCost = finiteNonNegative(holdingCost);
+  if (demand <= 0 || orderCost <= 0 || holdingCost <= 0) {
+    return { q: 0, ordersPerYear: 0, cycleDays: 0, orderingCost: 0, holdingCostTotal: 0, totalCost: 0, avgInventory: 0 };
+  }
   const q = Math.sqrt((2 * demand * orderCost) / holdingCost);
   const orders = demand / q;
   const ordering = orders * orderCost;
@@ -18,9 +28,10 @@ export function eoq(demand: number, orderCost: number, holdingCost: number) {
 
 export function eoqCurve(demand: number, orderCost: number, holdingCost: number) {
   const { q } = eoq(demand, orderCost, holdingCost);
+  if (!(q > 0) || !Number.isFinite(q)) return [];
   const points = [];
   for (let f = 0.25; f <= 2.51; f += 0.15) {
-    const qty = Math.round(q * f);
+    const qty = Math.max(1, Math.round(q * f));
     const ordering = (demand / qty) * orderCost;
     const holding = (qty / 2) * holdingCost;
     points.push({ qty, ordering: Math.round(ordering), holding: Math.round(holding), total: Math.round(ordering + holding) });
@@ -30,7 +41,8 @@ export function eoqCurve(demand: number, orderCost: number, holdingCost: number)
 
 // Standard normal quantile approximation (Acklam) for service level -> Z
 export function zScore(serviceLevel: number): number {
-  const p = serviceLevel;
+  // Clamp away from 0/1: log(0) would yield Infinity/NaN at 0% or 100%.
+  const p = Math.min(0.9999, Math.max(0.0001, Number.isFinite(serviceLevel) ? serviceLevel : 0.5));
   const a = [-3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2, 1.383577518672690e2, -3.066479806614716e1, 2.506628277459239];
   const b = [-5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2, 6.680131188771972e1, -1.328068155288572e1];
   const c = [-7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
@@ -58,10 +70,14 @@ export function safetyStock(opts: {
   leadTimeStd: number;
   serviceLevel: number;
 }) {
+  const dailyDemand = finiteNonNegative(opts.dailyDemand);
+  const demandStd = finiteNonNegative(opts.demandStd);
+  const leadTime = finiteNonNegative(opts.leadTime);
+  const leadTimeStd = finiteNonNegative(opts.leadTimeStd);
   const z = zScore(opts.serviceLevel);
-  const variance = opts.leadTime * opts.demandStd ** 2 + opts.dailyDemand ** 2 * opts.leadTimeStd ** 2;
-  const ss = z * Math.sqrt(variance);
-  return { z, safetyStock: ss, reorderPoint: opts.dailyDemand * opts.leadTime + ss };
+  const variance = leadTime * demandStd ** 2 + dailyDemand ** 2 * leadTimeStd ** 2;
+  const ss = Math.max(0, z * Math.sqrt(variance));
+  return { z, safetyStock: ss, reorderPoint: dailyDemand * leadTime + ss };
 }
 
 export interface AbcRow {
@@ -72,23 +88,27 @@ export interface AbcRow {
   cls: 'A' | 'B' | 'C';
 }
 
+/** ABC cutoffs used everywhere (UI labels must match): A = first 70% of
+ *  cumulative value, B = next 20% (to 90%), C = last 10% (to 100%). */
+export const ABC_CUTOFFS = { a: 0.7, b: 0.9 } as const;
+
 export function abcAnalysis(items: { sku: string; value: number }[]): AbcRow[] {
-  const sorted = [...items].filter((i) => i.value > 0).sort((x, y) => y.value - x.value);
+  const sorted = [...items].filter((i) => Number.isFinite(i.value) && i.value > 0).sort((x, y) => y.value - x.value);
   const total = sorted.reduce((s, i) => s + i.value, 0) || 1;
   let cum = 0;
   return sorted.map((i) => {
     const share = i.value / total;
     cum += share;
-    const cls = cum - share < 0.7 ? 'A' : cum - share < 0.9 ? 'B' : 'C';
+    const cls = cum - share < ABC_CUTOFFS.a ? 'A' : cum - share < ABC_CUTOFFS.b ? 'B' : 'C';
     return { sku: i.sku, value: i.value, share, cumulative: cum, cls };
   });
 }
 
 export const fmt = (n: number, digits = 0) =>
-  n.toLocaleString('en-IN', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  (Number.isFinite(n) ? n : 0).toLocaleString('en-IN', { maximumFractionDigits: digits, minimumFractionDigits: digits });
 
 export const money = (n: number, digits = 0) =>
-  '$' + n.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  '$' + (Number.isFinite(n) ? n : 0).toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
 
 export function inventoryHealth(cogs: number, avgInv: number) {
   const turns = avgInv > 0 ? cogs / avgInv : 0;
@@ -104,6 +124,13 @@ export function landedCost(o: {
    *  FOB = goods value only (freight/insurance excluded). Defaults to CIF. */
   dutyBase?: DutyBase;
 }) {
+  o = {
+    ...o,
+    unitPrice: finiteNonNegative(o.unitPrice), qty: finiteNonNegative(o.qty),
+    freight: finiteNonNegative(o.freight), insurancePct: finiteNonNegative(o.insurancePct),
+    dutyPct: finiteNonNegative(o.dutyPct), clearance: finiteNonNegative(o.clearance),
+    handling: finiteNonNegative(o.handling),
+  };
   const goods = o.unitPrice * o.qty;
   const insurance = goods * (o.insurancePct / 100);
   const cif = goods + o.freight + insurance;
@@ -119,10 +146,17 @@ export function landedCost(o: {
   };
 }
 
+/** Dimensions are centimetres; weightKg is TOTAL shipment gross weight
+ *  (all cartons), not per-carton. IATA volumetric factor: 6,000 cm3/kg,
+ *  i.e. 1,000,000 / 6,000 = 166.67 kg per CBM. */
+export const IATA_KG_PER_CBM = 1_000_000 / 6_000;
+
 export function cbmCalc(l: number, w: number, h: number, qty: number, weightKg: number) {
+  l = finiteNonNegative(l); w = finiteNonNegative(w); h = finiteNonNegative(h);
+  qty = finiteNonNegative(qty); weightKg = finiteNonNegative(weightKg);
   const cbmEach = (l * w * h) / 1_000_000;
   const cbm = cbmEach * qty;
-  const volWeightAir = cbm * 167; // kg, IATA 6000 cm3/kg approx
+  const volWeightAir = cbm * IATA_KG_PER_CBM;
   const chargeable = Math.max(weightKg, volWeightAir);
   const containers = [
     { type: "20' GP", capCbm: 33.2, capKg: 28200 },
@@ -196,14 +230,17 @@ export function mrpNet(o: {
   demand: number; safetyStock: number; onHand: number;
   openPo?: number; scheduledReceipts?: number; lotSize?: number;
 }) {
-  const openPo = Math.max(0, o.openPo ?? 0);
-  const scheduledReceipts = Math.max(0, o.scheduledReceipts ?? 0);
-  const grossRequirement = o.demand + o.safetyStock;
-  const available = o.onHand + openPo + scheduledReceipts;
+  const demand = finiteNonNegative(o.demand);
+  const safety = finiteNonNegative(o.safetyStock);
+  const onHand = finiteNonNegative(o.onHand);
+  const openPo = finiteNonNegative(o.openPo ?? 0);
+  const scheduledReceipts = finiteNonNegative(o.scheduledReceipts ?? 0);
+  const grossRequirement = demand + safety;
+  const available = onHand + openPo + scheduledReceipts;
   const netRequirement = Math.max(0, grossRequirement - available);
-  const lot = o.lotSize ?? 0;
+  const lot = finiteNonNegative(o.lotSize ?? 0);
   const plannedOrder = lot > 0 ? Math.ceil(netRequirement / lot) * lot : netRequirement;
-  const projectedStock = available + plannedOrder - o.demand;
+  const projectedStock = available + plannedOrder - demand;
   return {
     grossRequirement, openPo, scheduledReceipts, available,
     netRequirement, plannedOrder, projectedStock,

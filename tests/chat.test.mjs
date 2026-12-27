@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import handler, { __internals } from '../api/chat.js';
 
-const { validateMessages, checkRateLimit, getClientIp, providerStatus, resetRateLimits, limits, models } =
+const { validateMessages, validateMode, isAllowedOrigin, fetchWithTimeout, guardedSseStream, checkRateLimit, getClientIp, providerStatus, resetRateLimits, limits, models } =
   __internals;
 
 const user = (content = 'hello') => ({ role: 'user', content });
@@ -33,7 +33,7 @@ async function withProviderEnv(overrides, fn) {
 function postReq(body, ip) {
   return new Request('https://example.test/api/chat', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip },
+    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, Origin: 'https://sam-scm-web.vercel.app' },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 }
@@ -139,26 +139,26 @@ test('providerStatus returns configured names + key counts only', () => {
 
 test('GET ?status=1 returns names+counts and never key values', async () => {
   await withProviderEnv({ GROQ_API_KEY: 'super-secret-fake-1,super-secret-fake-2' }, async () => {
-    const res = await handler(new Request('https://example.test/api/chat?status=1'));
+    const res = await handler(new Request('https://example.test/api/chat?status=1', { headers: { Origin: 'https://sam-scm-web.vercel.app' } }));
     assert.equal(res.status, 200);
     const text = await res.text();
     assert.ok(!text.includes('super-secret-fake'), 'key value leaked');
     assert.deepEqual(JSON.parse(text), { providers: [{ name: 'groq', keyCount: 2 }] });
   });
   await withProviderEnv({}, async () => {
-    const res = await handler(new Request('https://example.test/api/chat?status=1'));
+    const res = await handler(new Request('https://example.test/api/chat?status=1', { headers: { Origin: 'https://sam-scm-web.vercel.app' } }));
     assert.deepEqual(await res.json(), { providers: [] });
   });
 });
 
 test('GET without status=1 and other methods => 405', async () => {
-  assert.equal((await handler(new Request('https://example.test/api/chat'))).status, 405);
+  assert.equal((await handler(new Request('https://example.test/api/chat', { headers: { Origin: 'http://localhost:5173' } }))).status, 405);
   assert.equal(
-    (await handler(new Request('https://example.test/api/chat?status=0'))).status,
+    (await handler(new Request('https://example.test/api/chat?status=0', { headers: { Origin: 'http://127.0.0.1:4173' } }))).status,
     405,
   );
   assert.equal(
-    (await handler(new Request('https://example.test/api/chat', { method: 'PUT' }))).status,
+    (await handler(new Request('https://example.test/api/chat', { method: 'PUT', headers: { Origin: 'https://sam-scm-web.vercel.app' } }))).status,
     405,
   );
 });
@@ -212,4 +212,96 @@ test('handler rate-limits the 21st POST in a minute from one IP with 429', async
     await other.text();
   });
   resetRateLimits();
+});
+
+
+// --- origin lock + mode validation ------------------------------------------
+
+test('origin lock: production + localhost allowed, everything else rejected', () => {
+  assert.equal(isAllowedOrigin('https://sam-scm-web.vercel.app'), true);
+  assert.equal(isAllowedOrigin('http://localhost:5173'), true);
+  assert.equal(isAllowedOrigin('https://localhost:4173'), true);
+  assert.equal(isAllowedOrigin('http://127.0.0.1:5173'), true);
+  for (const bad of ['', null, undefined, 'https://evil.example', 'https://sam-scm-web.vercel.app.evil.example',
+    'http://sam-scm-web.vercel.app', 'https://localhost.evil.example', 'not a url', 'null']) {
+    assert.equal(isAllowedOrigin(bad), false, String(bad));
+  }
+});
+
+test('handler returns 403 for foreign or missing Origin (key-drain guard)', async () => {
+  resetRateLimits();
+  const foreign = await handler(new Request('https://example.test/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+    body: JSON.stringify({ messages: [user()] }),
+  }));
+  assert.equal(foreign.status, 403);
+  const missing = await handler(postReqNoOrigin());
+  assert.equal(missing.status, 403);
+  function postReqNoOrigin() {
+    return new Request('https://example.test/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [user()] }),
+    });
+  }
+});
+
+test('mode validation: known modes pass, unknown/typo/proto modes 400', async () => {
+  for (const mode of ['chat', 'interview', 'notes', 'email']) {
+    assert.equal(validateMode(mode).mode, mode);
+  }
+  assert.equal(validateMode(undefined).mode, 'chat');
+  for (const bad of ['chta', '', 'system', '__proto__', 'constructor', 42, null, {}]) {
+    assert.equal(validateMode(bad).status, 400, JSON.stringify(bad));
+  }
+  resetRateLimits();
+  const res = await handler(postReq({ messages: [user()], mode: 'chta' }, '203.0.113.20'));
+  assert.equal(res.status, 400);
+});
+
+// --- upstream timeout + stream guard ----------------------------------------
+
+test('fetchWithTimeout aborts a hanging upstream at the ceiling', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (_url, opts) => new Promise((_, reject) => {
+    opts.signal.addEventListener('abort', () => {
+      const err = new Error('aborted'); err.name = 'AbortError'; reject(err);
+    });
+  });
+  try {
+    await assert.rejects(fetchWithTimeout('https://upstream.example', {}, 25),
+      (err) => err.code === 'UPSTREAM_TIMEOUT');
+  } finally { globalThis.fetch = original; }
+  assert.equal(limits.UPSTREAM_TIMEOUT_MS, 10_000);
+});
+
+test('guardedSseStream terminates a dropped stream gracefully with [DONE]', async () => {
+  const enc = new TextEncoder();
+  let pulls = 0;
+  const broken = new ReadableStream({
+    pull(controller) {
+      pulls += 1;
+      if (pulls === 1) {
+        controller.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"half"}}]}\n\n'));
+      } else {
+        controller.error(new Error('socket reset'));
+      }
+    },
+  });
+  const text = await new Response(guardedSseStream(broken, 1000)).text();
+  assert.match(text, /half/);
+  assert.match(text, /interrupted/);
+  assert.match(text, /\[DONE\]/);
+});
+
+test('guardedSseStream appends [DONE] when upstream ends without it', async () => {
+  const enc = new TextEncoder();
+  const clean = new ReadableStream({
+    start(controller) {
+      controller.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'));
+      controller.close();
+    },
+  });
+  const text = await new Response(guardedSseStream(clean, 1000)).text();
+  assert.match(text, /data: \[DONE\]/);
 });

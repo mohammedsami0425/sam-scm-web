@@ -1,14 +1,14 @@
 import {
   Home, MessageSquare, Radar, CalendarRange, TrendingUp, Calculator, Network, Database,
   Handshake, ShieldAlert, Factory, Cog, BadgeCheck, Wrench, Ship, Warehouse, ThermometerSnowflake,
-  Undo2, Leaf, BarChart3, BookOpen, Briefcase, Wallet, FlaskConical,
+  Undo2, Leaf, BarChart3, BookOpen, Briefcase, Wallet, FlaskConical, FileSpreadsheet, Swords,
 } from 'lucide-react';
 
 export type View =
   | 'home' | 'copilot' | 'control' | 'inventory' | 'procurement' | 'logistics' | 'warehouse'
   | 'sop' | 'analytics' | 'career' | 'knowledge'
   | 'demand' | 'mrp' | 'production' | 'quality' | 'maintenance' | 'returns' | 'sustainability'
-  | 'risk' | 'finance' | 'masterdata' | 'network' | 'coldchain' | 'lab';
+  | 'risk' | 'finance' | 'masterdata' | 'network' | 'coldchain' | 'lab' | 'yourdata' | 'warroom';
 
 export type Group = 'Command' | 'Plan' | 'Source' | 'Make' | 'Deliver' | 'Return' | 'Intelligence' | 'Concept Lab';
 export const GROUPS: Group[] = ['Command', 'Plan', 'Source', 'Make', 'Deliver', 'Return', 'Intelligence', 'Concept Lab'];
@@ -19,6 +19,7 @@ export interface ModuleDef {
 
 export const MODULES: ModuleDef[] = [
   { id: 'home', label: 'Command Center', icon: Home, desc: 'Your personalised supply chain universe at a glance', group: 'Command', keywords: 'home dashboard overview kpi' },
+  { id: 'warroom', label: 'War Room', icon: Swords, desc: 'Chaos Monkey, scenario comparator, bullwhip, ROI ticker', group: 'Command', keywords: 'chaos monkey war room scenario comparator bullwhip tariff fva abc xyz roi audit boardroom preset' },
   { id: 'control', label: 'Control Tower', icon: Radar, desc: 'Shipment risk board, exceptions, OTIF gauge', group: 'Command', keywords: 'exceptions otif shipments risk board' },
   { id: 'copilot', label: 'AI Copilot', icon: MessageSquare, desc: 'Expert chat + Notes Forge, history saved', group: 'Command', keywords: 'ai chat ask notes assistant' },
 
@@ -47,6 +48,7 @@ export const MODULES: ModuleDef[] = [
   { id: 'masterdata', label: 'Master Data', icon: Database, desc: 'Data quality score and golden-record health', group: 'Intelligence', keywords: 'master data quality golden record mdm duplicates' },
   { id: 'knowledge', label: 'Knowledge Base', icon: BookOpen, desc: 'Searchable SCM glossary, 40 terms', group: 'Intelligence', keywords: 'glossary terms definitions learn' },
   { id: 'career', label: 'Career Studio', icon: Briefcase, desc: 'Interview prep, email & resume polish', group: 'Intelligence', keywords: 'interview resume email career' },
+  { id: 'yourdata', label: 'Your Data', icon: FileSpreadsheet, desc: 'Upload your SKU CSV — ABC, safety stock, landed cost live', group: 'Intelligence', keywords: 'csv upload your data sku spreadsheet abc safety stock landed papaparse' },
   { id: 'lab', label: 'Concept Lab', icon: FlaskConical, desc: '50 concept mock-ups — pilot builds on your data', group: 'Concept Lab', keywords: 'innovation lab future ai twin autonomous carbon negotiation auction' },
 ];
 
