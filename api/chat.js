@@ -48,6 +48,10 @@ const OPENAI_PROVIDERS = [
     models: [
       'meta-llama/llama-3.3-70b-instruct:free',
       'meta-llama/llama-3.1-8b-instruct:free',
+      // Free Chinese models via OpenRouter (no card / CN number needed).
+      'deepseek/deepseek-chat-v3-0324:free',
+      'deepseek/deepseek-r1:free',
+      'qwen/qwen3-235b-a22b:free',
       'google/gemini-2.0-flash-exp:free',
     ],
     extraHeaders: { 'X-Title': 'SAM SCM' },
