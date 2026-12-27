@@ -86,3 +86,45 @@ export function abcAnalysis(items: { sku: string; value: number }[]): AbcRow[] {
 
 export const fmt = (n: number, digits = 0) =>
   n.toLocaleString('en-IN', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+export const money = (n: number, digits = 0) =>
+  '$' + n.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+export function inventoryHealth(cogs: number, avgInv: number) {
+  const turns = avgInv > 0 ? cogs / avgInv : 0;
+  return { turns, dio: turns > 0 ? 365 / turns : 0, weeksOfCover: turns > 0 ? 52 / turns : 0 };
+}
+
+export function landedCost(o: { unitPrice: number; qty: number; freight: number; insurancePct: number; dutyPct: number; clearance: number; handling: number }) {
+  const goods = o.unitPrice * o.qty;
+  const insurance = goods * (o.insurancePct / 100);
+  const cif = goods + o.freight + insurance;
+  const duty = cif * (o.dutyPct / 100);
+  const total = cif + duty + o.clearance + o.handling;
+  return { goods, insurance, cif, duty, total, perUnit: o.qty > 0 ? total / o.qty : 0, upliftPct: goods > 0 ? (total / goods - 1) * 100 : 0 };
+}
+
+export function cbmCalc(l: number, w: number, h: number, qty: number, weightKg: number) {
+  const cbmEach = (l * w * h) / 1_000_000;
+  const cbm = cbmEach * qty;
+  const volWeightAir = cbm * 167; // kg, IATA 6000 cm3/kg approx
+  const chargeable = Math.max(weightKg, volWeightAir);
+  const containers = [
+    { type: "20' GP", capCbm: 33.2, capKg: 28200 },
+    { type: "40' GP", capCbm: 67.7, capKg: 26700 },
+    { type: "40' HQ", capCbm: 76.4, capKg: 26500 },
+  ].map((c) => ({ ...c, fillPct: (cbm / c.capCbm) * 100, fits: cbm <= c.capCbm && weightKg <= c.capKg }));
+  return { cbmEach, cbm, volWeightAir, chargeable, containers };
+}
+
+export function freightModes(distanceKm: number, weightKg: number) {
+  // Illustrative global benchmark rates — labelled sample in UI.
+  const t = weightKg / 1000;
+  return [
+    { mode: 'Air', days: Math.max(1, Math.round(distanceKm / 4500)), cost: weightKg * (distanceKm > 6000 ? 4.6 : 2.8), co2: t * distanceKm * 0.602 },
+    { mode: 'Ocean FCL/LCL', days: Math.max(7, Math.round(distanceKm / 620)), cost: 900 + cbmRate(distanceKm) * Math.max(1, weightKg / 500), co2: t * distanceKm * 0.016 },
+    { mode: 'Rail intermodal', days: Math.max(4, Math.round(distanceKm / 1100)), cost: 450 + t * distanceKm * 0.045, co2: t * distanceKm * 0.028 },
+    { mode: 'Road FTL', days: Math.max(1, Math.round(distanceKm / 650)), cost: 250 + t * distanceKm * 0.11, co2: t * distanceKm * 0.062 },
+  ];
+}
+function cbmRate(d: number) { return d > 8000 ? 95 : d > 4000 ? 65 : 40; }

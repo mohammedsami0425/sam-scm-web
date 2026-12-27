@@ -1,12 +1,17 @@
-# SAM SCM — Dedicated Supply Chain AI
+# SAM SCM — The Supply Chain Operating System
 
-A real web app (Vite + React + TypeScript + Tailwind), built because Streamlit
-could not hold a structured, cozy UI. One dedicated home for supply chain:
-expert chat with streaming, inventory calculators, Incoterms 2020 explorer,
-Polish SCM trainer, notes forge, interview prep, email/resume polisher.
+A global SCM operating system (Vite + React + TypeScript + Tailwind + Recharts):
+Command Center with trade-pulse ticker and KPI strip, AI Copilot (expert chat +
+Notes Forge, history saved on-device), Control Tower (shipment risk board,
+exception queue, OTIF gauge), Inventory Suite (EOQ, safety stock, ABC, DIO/turns,
+fill rate & OTIF, landed cost), Procurement Studio (supplier scorecard,
+should-cost, RFQ builder), Logistics & Trade (Incoterms 2020, CBM/container,
+freight comparator), Warehouse Studio (slotting, capacity, pick productivity),
+S&OP Studio (forecast + scenario simulator), Analytics (KPI dictionary +
+benchmarks), Career Studio, and a searchable Knowledge Base.
 
-Calculators, Incoterms and the Polish trainer run entirely in the browser —
-zero API quota, always on. Chat streams through a provider chain
+All tools run client-side — zero API quota, always on. Demo datasets are
+clearly labelled sample data. Chat streams through a provider chain
 (Groq → Cerebras → OpenRouter → Gemini) via a serverless function, so keys
 never reach the browser and one provider's limit never stops the chat.
 
