@@ -1,7 +1,9 @@
 // Vercel serverless function: streaming chat proxy.
 // Keys come ONLY from environment variables set in Vercel:
-//   GROQ_API_KEY            (primary, fastest)
+//   GROQ_API_KEY            (primary, fastest; may hold a comma-separated list)
+//   GROQ_API_KEY_2 .. GROQ_API_KEY_5  (extra Groq keys, auto failover)
 //   GOOGLE_API_KEY or GEMINI_API_KEY (fallback)
+// On 401/403/429 or any upstream failure for one key, the next key is tried.
 // Never put keys in code or in the frontend.
 
 export const config = { runtime: 'edge' };
@@ -37,6 +39,28 @@ function cleanEnv(value) {
     v = v.slice(1, -1).trim();
   }
   return v;
+}
+
+// Collect Groq keys in priority order: GROQ_API_KEY (which may itself be a
+// comma-separated list), then GROQ_API_KEY_2 .. GROQ_API_KEY_5.
+// Duplicates and blanks are dropped. Values are never logged.
+function groqKeys() {
+  const raw = [
+    process.env.GROQ_API_KEY,
+    process.env.GROQ_API_KEY_2,
+    process.env.GROQ_API_KEY_3,
+    process.env.GROQ_API_KEY_4,
+    process.env.GROQ_API_KEY_5,
+  ];
+  const keys = [];
+  for (const value of raw) {
+    if (!value) continue;
+    for (const part of String(value).split(',')) {
+      const key = cleanEnv(part);
+      if (key && !keys.includes(key)) keys.push(key);
+    }
+  }
+  return keys;
 }
 
 async function geminiFallback(messages, system) {
@@ -82,43 +106,59 @@ export default async function handler(req) {
   const mode = body.mode || 'chat';
   const system = SYSTEM_PROMPTS[mode] || SYSTEM_PROMPTS.chat;
 
-  const groqKey = cleanEnv(process.env.GROQ_API_KEY);
+  const keys = groqKeys();
   let groqError = null; // { status, model } of the last Groq failure
-  if (groqKey) {
+  let keysTried = 0;
+  if (keys.length) {
     const envModel = cleanEnv(process.env.GROQ_MODEL);
     const models = [...new Set([envModel, ...GROQ_MODELS].filter(Boolean))];
-    for (const model of models) {
-      try {
-        const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${groqKey}`,
-          },
-          body: JSON.stringify({
-            model,
-            stream: true,
-            temperature: 0.6,
-            messages: [{ role: 'system', content: system }, ...messages],
-          }),
-        });
-        if (upstream.ok && upstream.body) {
-          return new Response(upstream.body, {
+    // Key rotation: exhaust model fallbacks per key, then shift to next key.
+    // 401/403 = rejected key, so skip straight to the next key.
+    for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
+      keysTried++;
+      for (const model of models) {
+        try {
+          const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
             headers: {
-              'Content-Type': 'text/event-stream',
-              'Cache-Control': 'no-cache',
-              Connection: 'keep-alive',
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${keys[keyIndex]}`,
             },
+            body: JSON.stringify({
+              model,
+              stream: true,
+              temperature: 0.6,
+              messages: [{ role: 'system', content: system }, ...messages],
+            }),
           });
+          if (upstream.ok && upstream.body) {
+            if (keyIndex > 0) {
+              console.error(`[groq] key #${keyIndex + 1} succeeded after earlier key failure`);
+            }
+            return new Response(upstream.body, {
+              headers: {
+                'Content-Type': 'text/event-stream',
+                'Cache-Control': 'no-cache',
+                Connection: 'keep-alive',
+              },
+            });
+          }
+          const snippet = (await upstream.text().catch(() => '')).slice(0, 300);
+          console.error(
+            `[groq] key #${keyIndex + 1}/${keys.length} upstream ${upstream.status} model=${model} body=${snippet}`,
+          );
+          groqError = { status: upstream.status, model };
+          // 401/403 = bad key: other models will fail the same way,
+          // move on to the next key immediately.
+          if (upstream.status === 401 || upstream.status === 403) break;
+          // 429 / other upstream errors: try the next model on this key,
+          // then the next key once models are exhausted.
+        } catch (err) {
+          console.error(
+            `[groq] key #${keyIndex + 1}/${keys.length} fetch failed model=${model} error=${err?.message || err}`,
+          );
+          groqError = { status: 'network', model };
         }
-        const snippet = (await upstream.text().catch(() => '')).slice(0, 300);
-        console.error(`[groq] upstream ${upstream.status} model=${model} body=${snippet}`);
-        groqError = { status: upstream.status, model };
-        // 401/403 = bad key: other models will fail the same way, stop early.
-        if (upstream.status === 401 || upstream.status === 403) break;
-      } catch (err) {
-        console.error(`[groq] fetch failed model=${model} error=${err?.message || err}`);
-        groqError = { status: 'network', model };
       }
     }
   }
@@ -135,15 +175,15 @@ export default async function handler(req) {
 
   // Key present but upstream failed: say so, naming the status — never
   // pretend no engine is configured.
-  if (groqKey && groqError) {
+  if (keys.length && groqError) {
     const hint =
       groqError.status === 401 || groqError.status === 403
-        ? 'The key was rejected — check GROQ_API_KEY in Vercel is the full key (starts with gsk_, no quotes or spaces), then redeploy.'
+        ? 'The key(s) were rejected — check GROQ_API_KEY (and GROQ_API_KEY_2..5 if set) in Vercel are full keys (start with gsk_, no quotes or spaces), then redeploy.'
         : groqError.status === 429
-          ? 'Rate limit hit — wait a minute and try again.'
+          ? 'Rate limit hit on every key — wait a minute and try again, or add another key as GROQ_API_KEY_2..5.'
           : 'Check Vercel function logs for details.';
     return new Response(
-      sseText(`⚠️ Groq error ${groqError.status} (model ${groqError.model}). ${hint} Calculators, Incoterms and the Polish trainer work without any key.`),
+      sseText(`⚠️ Groq error ${groqError.status} (model ${groqError.model}) after trying ${keysTried} of ${keys.length} configured Groq key(s). ${hint} Calculators, Incoterms and the Polish trainer work without any key.`),
       { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } },
     );
   }

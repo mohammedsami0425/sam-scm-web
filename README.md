@@ -15,7 +15,13 @@ fallback, through a serverless function so keys never reach the browser.
 2. Vercel → **Add New Project** → import the repo. Framework preset: **Vite**.
    Build command `npm run build`, output directory `dist` (auto-detected).
 3. Project → **Settings → Environment Variables**, add:
-   - `GROQ_API_KEY` — from console.groq.com (primary engine)
+   - `GROQ_API_KEY` — from console.groq.com (primary engine). You can save
+     up to 5 Groq keys for auto failover: add `GROQ_API_KEY_2`,
+     `GROQ_API_KEY_3`, `GROQ_API_KEY_4`, `GROQ_API_KEY_5`, or put several
+     keys comma-separated in `GROQ_API_KEY` itself. If one key is rejected
+     (401/403), rate-limited (429) or otherwise fails, the next key is
+     tried automatically — no redeploy needed between keys, only after
+     adding/changing env vars.
    - `GOOGLE_API_KEY` — from aistudio.google.com (fallback, optional)
 4. **Deploy**. Your app is live at `https://<project>.vercel.app`.
 
