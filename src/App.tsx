@@ -232,7 +232,7 @@ function CalcView() {
   ];
 
   return (
-    <div className="overflow-y-auto px-8 py-8">
+    <div className="h-full overflow-y-auto px-8 py-8">
       <div className="mx-auto max-w-5xl">
         <h2 className="font-display text-3xl font-bold text-teal">Inventory Calculators</h2>
         <p className="mt-1 text-sm text-ink/60">Real formulas, computed in your browser — zero API quota, always on.</p>
@@ -354,7 +354,7 @@ function IncotermsView() {
   }
 
   return (
-    <div className="overflow-y-auto px-8 py-8">
+    <div className="h-full overflow-y-auto px-8 py-8">
       <div className="mx-auto max-w-6xl">
         <h2 className="font-display text-3xl font-bold text-teal">Incoterms® 2020 Explorer</h2>
         <p className="mt-1 text-sm text-ink/60">All 11 rules. Tap up to 3 to compare who pays and who carries the risk.</p>
@@ -432,7 +432,7 @@ function PolishView() {
   function next() { setPicked(null); setQIndex((i) => (i + 1) % quiz.length); }
 
   return (
-    <div className="overflow-y-auto px-8 py-8">
+    <div className="h-full overflow-y-auto px-8 py-8">
       <div className="mx-auto max-w-5xl">
         <h2 className="font-display text-3xl font-bold text-teal">Polish SCM Trainer</h2>
         <p className="mt-1 text-sm text-ink/60">30 warehouse-and-logistics terms for the Poland move — learn, then quiz yourself. Zero quota.</p>
@@ -498,7 +498,7 @@ function PolishView() {
 
 function HomeView({ go }: { go: (v: View, seed?: string) => void }) {
   return (
-    <div className="overflow-y-auto px-8 py-8">
+    <div className="h-full overflow-y-auto px-8 py-8">
       <div className="mx-auto max-w-6xl">
         <div className="rise relative overflow-hidden rounded-[2rem] bg-teal px-10 py-12 shadow-lift">
           <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-amber/25 blur-2xl" />
@@ -628,7 +628,7 @@ export default function App() {
       </aside>
 
       {/* Main */}
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between border-b border-sand bg-cream/80 px-8 py-4 backdrop-blur">
           <div className="flex items-center gap-2 text-sm font-bold text-ink/50">
             <span>SAM SCM</span> <ChevronRight size={15} /> <span className="text-teal">{titles[view]}</span>
