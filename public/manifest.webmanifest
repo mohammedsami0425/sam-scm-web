@@ -1,0 +1,13 @@
+{
+  "name": "ORBIT SCM — The Supply Chain Operating System",
+  "short_name": "ORBIT SCM",
+  "description": "Plan, source, make, deliver, return — one supply chain operating system.",
+  "start_url": "/#/home",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#141C24",
+  "theme_color": "#141C24",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

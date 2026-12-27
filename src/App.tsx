@@ -16,6 +16,8 @@ import { WarRoomView } from './warroom';
 import { ErrorBoundary } from './ErrorBoundary';
 import { GROUPS, Group, MODULES, View, moduleById } from './modules';
 import { LogoMark } from './ui';
+import { PilotModeToggle, VerticalSelect, Walkthrough, TrustView, JournalView } from './v6ui';
+import type { PilotMode, Vertical } from './v6';
 
 const FAV_KEY = 'orbit-scm-favourites';
 const RECENT_KEY = 'orbit-scm-recents';
@@ -95,6 +97,11 @@ export default function App() {
   const [aiStatus, setAiStatus] = useState<AiStatus>({ state: 'loading', providers: [] });
   const [collapsed, setCollapsed] = useState<Group[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [pilotMode, setPilotModeState] = useState<PilotMode>(() => (localStorage.getItem('orbit-scm-pilot-mode') as PilotMode) || 'sample');
+  const [vertical, setVerticalState] = useState<Vertical>(() => (localStorage.getItem('orbit-scm-vertical') as Vertical) || 'general');
+  const [walkOpen, setWalkOpen] = useState(false);
+  const setPilotMode = (m: PilotMode) => { setPilotModeState(m); try { localStorage.setItem('orbit-scm-pilot-mode', m); } catch { /* noop */ } };
+  const setVertical = (v: Vertical) => { setVerticalState(v); try { localStorage.setItem('orbit-scm-vertical', v); } catch { /* noop */ } };
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
   const [profile, setProfile] = useState<Profile>(() => loadProfile('', ((localStorage.getItem(ROLE_KEY) as Role) || 'Manager')));
@@ -350,7 +357,15 @@ export default function App() {
             <Search size={16} className="text-accent" /> Search modules, tools, KPIs…
             <span className="ml-auto rounded-md border border-sand px-1.5 py-0.5 text-[10px] font-extrabold">Ctrl K</span>
           </button>
+          <div className="hidden shrink-0 items-center gap-2.5 2xl:flex">
+            <VerticalSelect vertical={vertical} setVertical={setVertical} />
+            <PilotModeToggle mode={pilotMode} setMode={setPilotMode} go={go} />
+          </div>
           <div className="flex shrink-0 items-center gap-2.5 text-xs font-extrabold">
+            <button onClick={() => setWalkOpen(true)} title="90-second Director walkthrough"
+              className="hidden items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 py-2 text-teal transition hover:border-accent hover:text-accent md:flex">
+              ▶ <span className="hidden xl:inline">Director walkthrough · 90s</span><span className="xl:hidden">90s tour</span>
+            </button>
             <button onClick={explainThisScreen} title="Send this screen's context to the AI Copilot"
               className="flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-2 text-white transition hover:bg-accent-deep">
               <Sparkles size={13} /> <span className="hidden sm:inline">Explain this screen</span><span className="sm:hidden">Explain</span>
@@ -359,13 +374,13 @@ export default function App() {
               <span className={`h-2 w-2 shrink-0 rounded-full ${aiStatus.state === 'ready' ? 'pulse-dot bg-emerald-500' : aiStatus.state === 'loading' ? 'pulse-dot bg-amber' : 'bg-red-400'}`} />
               <span className="truncate">{aiLabel}</span>
             </span>
-            <span className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-sand bg-white px-3.5 py-1.5 text-teal 2xl:flex"><Calculator size={13} /> 25 modules + 50 concept tools</span>
+            <span className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-sand bg-white px-3.5 py-1.5 text-teal 2xl:flex"><Calculator size={13} /> 27 modules + 50 concept tools</span>
           </div>
         </header>
 
         <div className="min-h-0 flex-1">
           <ErrorBoundary key={view}>
-          {view === 'home' && <OrbitHome go={go} profile={profile} updateProfile={updateProfile} favourites={favourites} toggleFavourite={toggleFavourite} recents={recents} />}
+          {view === 'home' && <OrbitHome go={go} profile={profile} updateProfile={updateProfile} favourites={favourites} toggleFavourite={toggleFavourite} recents={recents} pilotMode={pilotMode} setPilotMode={setPilotMode} vertical={vertical} setVertical={setVertical} openWalkthrough={() => setWalkOpen(true)} />}
           {view === 'copilot' && <CopilotView seed={seed} />}
           {view === 'inventory' && <InventoryView />}
           {view === 'control' && <ControlView />}
@@ -391,10 +406,13 @@ export default function App() {
           {view === 'yourdata' && <YourDataView />}
           {view === 'warroom' && <WarRoomView />}
           {view === 'lab' && <InnovationLabView seed={labSeed} />}
+          {view === 'trust' && <TrustView aiProviders={aiStatus.providers} />}
+          {view === 'journal' && <JournalView vertical={vertical} />}
           </ErrorBoundary>
         </div>
       </main>
 
+      {walkOpen && <Walkthrough vertical={vertical} go={go} onClose={() => setWalkOpen(false)} />}
       {paletteOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-teal-deep/60 px-4 pt-[10vh] backdrop-blur-sm" onClick={() => setPaletteOpen(false)}>
           <div className="rise w-full max-w-xl overflow-hidden rounded-[1.75rem] bg-white shadow-lift" onClick={(e) => e.stopPropagation()}>

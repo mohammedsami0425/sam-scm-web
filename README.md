@@ -2,12 +2,14 @@
 
 A global SCM operating system (Vite + React + TypeScript + Tailwind + Recharts)
 organised the way supply chains actually run — **Command · Plan · Source · Make ·
-Deliver · Return · Intelligence** — with 25 modules:
+Deliver · Return · Intelligence** — with 27 modules:
 
 - **Command:** personalised Command Center (role lenses for Analyst / Manager /
   Director, pinned tools, recents), War Room (Chaos Monkey, scenario
   comparator, ABC-XYZ, tariff/FVA, bullwhip, ROI ticker, audit log),
-  Control Tower, AI Copilot (history saved, Privacy Shield, Explain This Screen)
+  Control Tower, AI Copilot (history saved, Privacy Shield, Explain This Screen),
+  Decision Journal (decisions, scenario branching, data-quality cockpit,
+  audit CSV/JSON export)
 - **Plan:** Demand Planning (WMAPE/bias), S&OP/IBP Studio, Inventory Suite
   (EOQ, safety stock, ABC, DIO, landed cost), Network Design scoring
 - **Source:** Procurement Studio (scorecard, should-cost, RFQ), Risk &
@@ -18,11 +20,21 @@ Deliver · Return · Intelligence** — with 25 modules:
   comparator), Warehouse Studio, Cold Chain excursion checker
 - **Return:** Returns & Reverse triage, Sustainability Scope 3 CO₂e
 - **Intelligence:** Analytics & benchmarks, Master Data health, Knowledge
-  Base, Career Studio, Your Data (upload a SKU CSV — ABC, safety stock and
+  Base, Career Studio, Trust Center (security/data/AI posture stated as
+  implemented), Your Data (upload a SKU CSV — ABC, safety stock and
   landed cost run live in-browser via PapaParse; nothing is uploaded)
 - **Concept Lab:** 50 interactive concept mock-ups (pilot builds on client data) (Intelligence / Operations /
   Procurement / Finance / Experience / Future) — digital twin, war room,
   autonomous replenishment, carbon-aware routing, self-healing supply chain…
+
+**Pilot Mode** separates Sample Data / Your Data / Connected Live honestly —
+Connected requires pilot onboarding and never fabricates live data. Vertical
+presets (General, Pharma Cold Chain, Automotive Tier-1) swap coherent KPIs,
+exceptions, shipments and forecast together. A 90-second Director Walkthrough
+ends in a quantified, journalled decision; every KPI carries "Explain"
+lineage; Perfect Order is the SCOR product of its four components (~91–95%
+on sample networks). Installable PWA: calculators work offline after first
+load; security headers (CSP, frame denial, HSTS) ship via `vercel.json`.
 
 Ctrl+K command palette jumps to any module or Concept Lab tool. All tools run client-side —
 zero API quota, always on. Demo datasets are clearly labelled sample data.
@@ -76,7 +88,7 @@ For local chat with the API route: `npm i -g vercel && vercel dev`
 ## Structure
 
 - `src/App.tsx` — shell: grouped nav, Ctrl+K palette, breadcrumbs, personalization
-- `src/modules.ts` — module registry (25 modules, 8 groups)
+- `src/modules.ts` — module registry (27 modules, 8 groups)
 - `src/pages1-6.tsx` — module pages; `src/warroom.tsx` — War Room;
   `src/yourdata.tsx` — CSV upload analytics; `src/auth.tsx` — login;
   `src/chat.tsx` — copilot chat; `src/shock.ts` — War Room logic;

@@ -5,7 +5,9 @@ import {
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { AnimatedValue, Card, SampleNote } from './ui';
-import { EXCEPTIONS, FORECAST, TICKER } from './demo';
+import { ExplainNumber, PilotModeToggle, VerticalSelect, WhatChangedStrip } from './v6ui';
+import { VERTICAL_DATA, perfectOrderRate, type PilotMode, type Vertical } from './v6';
+import { TICKER } from './demo';
 import { MODULES, View, moduleById } from './modules';
 import {
   CURRENCIES, INDUSTRIES, PRESETS, ROLES, Profile, Role, computeInsights, formatMoney,
@@ -16,27 +18,25 @@ export type { Role };
 
 const DONE_KEY = 'orbit-scm-actions-done';
 
-const KPIS: { label: string; value: string; usd?: number; delta: string; up: boolean; spark: number[] }[] = [
-  { label: 'OTIF', value: '94.2%', delta: '+1.3 pts', up: true, spark: [91, 92, 90.5, 92.8, 93.4, 94.2] },
-  { label: 'Fill rate', value: '97.1%', delta: '+0.4 pts', up: true, spark: [96.2, 96.5, 96.1, 96.8, 97, 97.1] },
-  { label: 'DIO', value: '48 days', delta: '−4 days', up: true, spark: [56, 54, 53, 51, 50, 48] },
-  { label: 'Forecast MAPE', value: '18.6%', delta: '−2.1 pts', up: true, spark: [24, 22.5, 21.8, 20.4, 19.5, 18.6] },
-  { label: 'Freight / unit', value: '', usd: 3.84, delta: '+2.0%', up: false, spark: [3.62, 3.66, 3.71, 3.75, 3.8, 3.84] },
-  { label: 'CO₂ / shipment', value: '412 kg', delta: '−6.2%', up: true, spark: [462, 455, 448, 436, 424, 412] },
-];
 
 function loadDone(): string[] {
   try { const v = JSON.parse(localStorage.getItem(DONE_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
-export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavourite, recents }: {
+export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavourite, recents, pilotMode, setPilotMode, vertical, setVertical, openWalkthrough }: {
   go: (v: View, seed?: string) => void;
   profile: Profile;
   updateProfile: (p: Profile) => void;
   favourites: View[];
   toggleFavourite: (v: View) => void;
   recents: View[];
+  pilotMode: PilotMode;
+  setPilotMode: (m: PilotMode) => void;
+  vertical: Vertical;
+  setVertical: (v: Vertical) => void;
+  openWalkthrough: () => void;
 }) {
+  const vdata = VERTICAL_DATA[vertical];
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [done, setDone] = useState<string[]>(loadDone);
   const [now, setNow] = useState(() => new Date());
@@ -50,7 +50,7 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
   const insights = useMemo(() => computeInsights(profile.currency), [profile.currency]);
   const actions = useMemo(() => nextBestActions(profile.role, profile.currency), [profile.role, profile.currency]);
   const ticker = useMemo(() => [...savingsTicker(profile.currency), ...TICKER], [profile.currency]);
-  const orderedKpis = [...KPIS].sort((a, b) => preset.kpiOrder.indexOf(a.label) - preset.kpiOrder.indexOf(b.label));
+  const orderedKpis = [...vdata.kpis].sort((a, b) => { const ia = preset.kpiOrder.indexOf(a.label); const ib = preset.kpiOrder.indexOf(b.label); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
   const suggested = preset.suggestedPins.filter((id) => !favourites.includes(id as View)) as View[];
 
   function toggleDone(id: string) {
@@ -69,9 +69,12 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         {orderedKpis.map((k) => (
           <div key={k.label} className="glass hover-lift rise rounded-2xl p-4">
-            <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink/45">{k.label}</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink/45">{k.label}</span>
+              <ExplainNumber label={k.label} />
+            </div>
             <div className="mt-1 font-display text-[1.55rem] font-bold leading-none text-teal">
-              <AnimatedValue value={k.usd != null ? formatMoney(k.usd, profile.currency) : k.value} />
+              <AnimatedValue value={k.value} />
             </div>
             <div className={`mt-1.5 flex items-center gap-1 text-xs font-bold ${k.up ? 'text-accent' : 'text-clay'}`}>
               {k.up ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{k.delta}
@@ -87,7 +90,7 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
           </div>
         ))}
       </div>
-      <SampleNote text="Live KPI strip shown with sample data — connect your ERP/TMS for live values. Currency uses illustrative static rates." />
+      <SampleNote text={`KPI strip: ${pilotMode === 'sample' ? `sample ${vdata.network}` : pilotMode === 'yourdata' ? 'your CSV drives Your Data; this strip stays sample until pilot mapping' : 'Connected Live requires pilot onboarding — showing sample, never fabricated live data'}. Click Explain for lineage.`} />
     </section>
   );
 
@@ -202,7 +205,7 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
           <button onClick={() => go('demand')} className="flex items-center gap-1 text-sm font-bold text-accent">Demand Planning <ChevronRight size={15} /></button>
         </div>
         <ResponsiveContainer width="100%" height={220}>
-          <AreaChart data={FORECAST}>
+          <AreaChart data={vdata.forecast}>
             <CartesianGrid stroke="#E4E7EB" />
             <XAxis dataKey="month" tick={{ fontSize: 12 }} />
             <YAxis tick={{ fontSize: 12 }} />
@@ -219,7 +222,7 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
           <button onClick={() => go('control')} className="flex items-center gap-1 text-sm font-bold text-accent">Control Tower <ChevronRight size={15} /></button>
         </div>
         <div className="mt-3 space-y-2">
-          {EXCEPTIONS.slice(0, 4).map((e) => (
+          {vdata.exceptions.slice(0, 4).map((e) => (
             <div key={e.id} className="flex gap-3 rounded-xl bg-cream px-3.5 py-2.5">
               <AlertTriangle size={16} className={e.severity === 'High' ? 'mt-0.5 shrink-0 text-clay' : 'mt-0.5 shrink-0 text-amber'} />
               <div className="min-w-0">
@@ -242,9 +245,9 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
           {[
-            { label: 'Cash-to-cash', value: '33 days', target: 'finance' as View },
-            { label: 'Spend at elevated risk', value: formatMoney(29_000_000, profile.currency, { compact: true }), target: 'risk' as View },
-            { label: 'Scope 3 footprint', value: '2,554 t CO₂e', target: 'sustainability' as View },
+            { label: 'Cash-to-cash', value: vdata.board.cashToCash, target: 'finance' as View },
+            { label: 'Perfect order rate', value: `${perfectOrderRate(vdata.perfectOrder)}%`, target: 'analytics' as View },
+            { label: 'Spend at elevated risk', value: formatMoney(vdata.board.spendAtRiskUsd, profile.currency, { compact: true }), target: 'risk' as View },
           ].map((s) => (
             <button key={s.label} onClick={() => go(s.target)} className="hover-lift rounded-2xl border border-sand bg-white p-4 text-left">
               <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink/45">{s.label}</div>
@@ -319,6 +322,15 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
               </div>
             </div>
 
+            <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-sand bg-white/70 px-4 py-3">
+              <PilotModeToggle mode={pilotMode} setMode={setPilotMode} go={go} />
+              <VerticalSelect vertical={vertical} setVertical={setVertical} />
+              <button onClick={openWalkthrough} className="flex items-center gap-1.5 rounded-full bg-teal px-4 py-2 text-sm font-bold text-cream transition hover:bg-accent-deep">
+                ▶ Director walkthrough · 90 seconds
+              </button>
+              <span className="text-xs font-semibold text-ink/45">{vdata.network}</span>
+            </div>
+            <div className="mt-4"><WhatChangedStrip vertical={vertical} go={go} /></div>
             {settingsOpen && (
               <div className="glass rise mt-5 rounded-2xl p-5 sm:p-6">
                 <div className="flex items-start justify-between gap-3">
@@ -383,7 +395,7 @@ export function OrbitHome({ go, profile, updateProfile, favourites, toggleFavour
           <div className="mt-10 border-t border-sand pt-8">
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="font-display text-xl font-bold text-teal">All modules</h2>
-              <span className="text-xs font-semibold text-ink/40">25 modules + 50 concept tools · Ctrl+K to jump</span>
+              <span className="text-xs font-semibold text-ink/40">27 modules + 50 concept tools · Ctrl+K to jump</span>
             </div>
             {preset.groupOrder.map((group) => (
               <div key={group} className="mt-7">

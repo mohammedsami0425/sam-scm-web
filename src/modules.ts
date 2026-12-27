@@ -1,14 +1,14 @@
 import {
   Home, MessageSquare, Radar, CalendarRange, TrendingUp, Calculator, Network, Database,
   Handshake, ShieldAlert, Factory, Cog, BadgeCheck, Wrench, Ship, Warehouse, ThermometerSnowflake,
-  Undo2, Leaf, BarChart3, BookOpen, Briefcase, Wallet, FlaskConical, FileSpreadsheet, Swords,
+  Undo2, Leaf, BarChart3, BookOpen, Briefcase, Wallet, FlaskConical, FileSpreadsheet, Swords, ShieldCheck, NotebookPen,
 } from 'lucide-react';
 
 export type View =
   | 'home' | 'copilot' | 'control' | 'inventory' | 'procurement' | 'logistics' | 'warehouse'
   | 'sop' | 'analytics' | 'career' | 'knowledge'
   | 'demand' | 'mrp' | 'production' | 'quality' | 'maintenance' | 'returns' | 'sustainability'
-  | 'risk' | 'finance' | 'masterdata' | 'network' | 'coldchain' | 'lab' | 'yourdata' | 'warroom';
+  | 'risk' | 'finance' | 'masterdata' | 'network' | 'coldchain' | 'lab' | 'yourdata' | 'warroom' | 'trust' | 'journal';
 
 export type Group = 'Command' | 'Plan' | 'Source' | 'Make' | 'Deliver' | 'Return' | 'Intelligence' | 'Concept Lab';
 export const GROUPS: Group[] = ['Command', 'Plan', 'Source', 'Make', 'Deliver', 'Return', 'Intelligence', 'Concept Lab'];
@@ -49,6 +49,8 @@ export const MODULES: ModuleDef[] = [
   { id: 'knowledge', label: 'Knowledge Base', icon: BookOpen, desc: 'Searchable SCM glossary, 40 terms', group: 'Intelligence', keywords: 'glossary terms definitions learn' },
   { id: 'career', label: 'Career Studio', icon: Briefcase, desc: 'Interview prep, email & resume polish', group: 'Intelligence', keywords: 'interview resume email career' },
   { id: 'yourdata', label: 'Your Data', icon: FileSpreadsheet, desc: 'Upload your SKU CSV — ABC, safety stock, landed cost live', group: 'Intelligence', keywords: 'csv upload your data sku spreadsheet abc safety stock landed papaparse' },
+  { id: 'journal', label: 'Decision Journal', icon: NotebookPen, desc: 'Decisions, scenario branching, data-quality cockpit, audit export', group: 'Command', keywords: 'decision journal audit export scenario branching fork compare data quality governance' },
+  { id: 'trust', label: 'Trust Center', icon: ShieldCheck, desc: 'Security, data handling and AI providers — stated as implemented', group: 'Intelligence', keywords: 'trust security privacy sso soc2 data ai providers compliance' },
   { id: 'lab', label: 'Concept Lab', icon: FlaskConical, desc: '50 concept mock-ups — pilot builds on your data', group: 'Concept Lab', keywords: 'innovation lab future ai twin autonomous carbon negotiation auction' },
 ];
 
