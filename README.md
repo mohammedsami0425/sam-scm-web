@@ -6,23 +6,32 @@ expert chat with streaming, inventory calculators, Incoterms 2020 explorer,
 Polish SCM trainer, notes forge, interview prep, email/resume polisher.
 
 Calculators, Incoterms and the Polish trainer run entirely in the browser —
-zero API quota, always on. Chat streams from Groq (fastest) with Gemini as
-fallback, through a serverless function so keys never reach the browser.
+zero API quota, always on. Chat streams through a provider chain
+(Groq → Cerebras → OpenRouter → Gemini) via a serverless function, so keys
+never reach the browser and one provider's limit never stops the chat.
 
 ## Deploy on Vercel (free)
 
 1. Push this folder to a GitHub repo (or import the folder in Vercel).
 2. Vercel → **Add New Project** → import the repo. Framework preset: **Vite**.
    Build command `npm run build`, output directory `dist` (auto-detected).
-3. Project → **Settings → Environment Variables**, add:
-   - `GROQ_API_KEY` — from console.groq.com (primary engine). You can save
-     up to 5 Groq keys for auto failover: add `GROQ_API_KEY_2`,
-     `GROQ_API_KEY_3`, `GROQ_API_KEY_4`, `GROQ_API_KEY_5`, or put several
-     keys comma-separated in `GROQ_API_KEY` itself. If one key is rejected
-     (401/403), rate-limited (429) or otherwise fails, the next key is
-     tried automatically — no redeploy needed between keys, only after
-     adding/changing env vars.
-   - `GOOGLE_API_KEY` — from aistudio.google.com (fallback, optional)
+3. Project → **Settings → Environment Variables**, add any of these
+   (all optional — providers without keys are skipped; chain order is
+   Groq → Cerebras → OpenRouter → Gemini, and within a provider the next
+   key is tried automatically on 401/403/429 or any failure):
+
+   | Provider | Env vars | Get a free key | Default model |
+   |---|---|---|---|
+   | Groq (primary, fastest) | `GROQ_API_KEY`, `GROQ_API_KEY_2` … `_5` | console.groq.com | `llama-3.3-70b-versatile` |
+   | Cerebras | `CEREBRAS_API_KEY`, `_2`, `_3` | cloud.cerebras.ai | `llama-3.3-70b` |
+   | OpenRouter (free models) | `OPENROUTER_API_KEY`, `_2`, `_3` | openrouter.ai/keys | `meta-llama/llama-3.3-70b-instruct:free` |
+   | Gemini (last fallback) | `GOOGLE_API_KEY`, `_2` … `_5` (or `GEMINI_API_KEY[_2..5]`) | aistudio.google.com | `gemini-2.5-flash-lite` |
+
+   Any single var may also hold several keys comma-separated. Optional
+   model overrides: `GROQ_MODEL`, `CEREBRAS_MODEL`, `OPENROUTER_MODEL`,
+   `GEMINI_MODEL`. Note: extra keys only multiply your limits if they come
+   from **different accounts** — keys on one account share its rate limit.
+   Redeploy after adding/changing env vars.
 4. **Deploy**. Your app is live at `https://<project>.vercel.app`.
 
 Keys live only in Vercel env vars. Never commit them, never paste them in chat.
@@ -44,4 +53,4 @@ For local chat with the API route: `npm i -g vercel && vercel dev`
 - `src/App.tsx` — layout (sidebar + top bar), home dashboard, chat, calculators, Incoterms, Polish trainer
 - `src/calc.ts` — EOQ, safety stock/ROP, ABC maths (client-side)
 - `src/data.ts` — Incoterms 2020 data, 30 Polish SCM terms
-- `api/chat.js` — Vercel Edge function: Groq SSE streaming proxy, Gemini fallback
+- `api/chat.js` — Vercel Edge function: provider-chain SSE streaming proxy (Groq → Cerebras → OpenRouter → Gemini, multi-key rotation)

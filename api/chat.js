@@ -1,9 +1,12 @@
-// Vercel serverless function: streaming chat proxy.
-// Keys come ONLY from environment variables set in Vercel:
-//   GROQ_API_KEY            (primary, fastest; may hold a comma-separated list)
-//   GROQ_API_KEY_2 .. GROQ_API_KEY_5  (extra Groq keys, auto failover)
-//   GOOGLE_API_KEY or GEMINI_API_KEY (fallback)
-// On 401/403/429 or any upstream failure for one key, the next key is tried.
+// Vercel serverless function: streaming chat proxy with provider chain.
+// Keys come ONLY from environment variables set in Vercel. All optional;
+// a provider with no keys is skipped. Chain order:
+//   1. Groq       GROQ_API_KEY[_2..5]        (primary, fastest)
+//   2. Cerebras   CEREBRAS_API_KEY[_2..3]
+//   3. OpenRouter OPENROUTER_API_KEY[_2..3]  (free models)
+//   4. Gemini     GOOGLE_API_KEY[_2..5] / GEMINI_API_KEY[_2..5]
+// Any key may hold a comma-separated list. On 401/403/429 or any upstream
+// failure for one key, the next key — then the next provider — is tried.
 // Never put keys in code or in the frontend.
 
 export const config = { runtime: 'edge' };
@@ -15,16 +18,57 @@ const SYSTEM_PROMPTS = {
   email: 'You polish SCM emails and resume bullets. Preserve every fact, improve clarity and professional tone, then list what changed briefly.',
 };
 
-// Groq model fallbacks, tried in order. GROQ_MODEL env (if set) goes first.
-const GROQ_MODELS = [
-  'llama-3.3-70b-versatile',
-  'llama-3.1-8b-instant',
-  'openai/gpt-oss-20b',
+// OpenAI-compatible providers, tried in order after Groq's own loop.
+// Model fallbacks per provider; <PROVIDER>_MODEL env (if set) goes first.
+const OPENAI_PROVIDERS = [
+  {
+    name: 'groq',
+    label: 'Groq',
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    keyEnvs: ['GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3', 'GROQ_API_KEY_4', 'GROQ_API_KEY_5'],
+    modelEnv: 'GROQ_MODEL',
+    models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b'],
+    extraHeaders: {},
+  },
+  {
+    name: 'cerebras',
+    label: 'Cerebras',
+    url: 'https://api.cerebras.ai/v1/chat/completions',
+    keyEnvs: ['CEREBRAS_API_KEY', 'CEREBRAS_API_KEY_2', 'CEREBRAS_API_KEY_3'],
+    modelEnv: 'CEREBRAS_MODEL',
+    models: ['llama-3.3-70b', 'llama3.1-8b'],
+    extraHeaders: {},
+  },
+  {
+    name: 'openrouter',
+    label: 'OpenRouter',
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    keyEnvs: ['OPENROUTER_API_KEY', 'OPENROUTER_API_KEY_2', 'OPENROUTER_API_KEY_3'],
+    modelEnv: 'OPENROUTER_MODEL',
+    models: [
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'meta-llama/llama-3.1-8b-instruct:free',
+      'google/gemini-2.0-flash-exp:free',
+    ],
+    extraHeaders: { 'X-Title': 'SAM SCM' },
+  },
 ];
+
+const GEMINI_KEY_ENVS = [
+  'GOOGLE_API_KEY', 'GOOGLE_API_KEY_2', 'GOOGLE_API_KEY_3', 'GOOGLE_API_KEY_4', 'GOOGLE_API_KEY_5',
+  'GEMINI_API_KEY', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3', 'GEMINI_API_KEY_4', 'GEMINI_API_KEY_5',
+];
+const GEMINI_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite'];
 
 function sseText(text) {
   const chunk = { choices: [{ delta: { content: text } }] };
   return `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`;
+}
+
+function sseResponse(body) {
+  return new Response(body, {
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' },
+  });
 }
 
 // Defensively clean an env value: trim whitespace/newlines and strip
@@ -41,19 +85,12 @@ function cleanEnv(value) {
   return v;
 }
 
-// Collect Groq keys in priority order: GROQ_API_KEY (which may itself be a
-// comma-separated list), then GROQ_API_KEY_2 .. GROQ_API_KEY_5.
-// Duplicates and blanks are dropped. Values are never logged.
-function groqKeys() {
-  const raw = [
-    process.env.GROQ_API_KEY,
-    process.env.GROQ_API_KEY_2,
-    process.env.GROQ_API_KEY_3,
-    process.env.GROQ_API_KEY_4,
-    process.env.GROQ_API_KEY_5,
-  ];
+// Collect keys from the given env names in priority order. Each value may
+// itself be a comma-separated list. Duplicates/blanks dropped, never logged.
+function collectKeys(envNames) {
   const keys = [];
-  for (const value of raw) {
+  for (const name of envNames) {
+    const value = process.env[name];
     if (!value) continue;
     for (const part of String(value).split(',')) {
       const key = cleanEnv(part);
@@ -63,33 +100,123 @@ function groqKeys() {
   return keys;
 }
 
-async function geminiFallback(messages, system) {
-  const key = cleanEnv(process.env.GOOGLE_API_KEY) || cleanEnv(process.env.GEMINI_API_KEY);
-  if (!key) return null;
-  const model = cleanEnv(process.env.GEMINI_MODEL) || 'gemini-2.5-flash-lite';
+// Try one OpenAI-compatible provider across all its keys and models.
+// Returns a streaming Response on success, or null (recording the failure
+// in `tried`) so the chain can move to the next provider.
+async function tryOpenAIProvider(provider, messages, system, tried) {
+  const keys = collectKeys(provider.keyEnvs);
+  if (!keys.length) return null;
+  const envModel = cleanEnv(process.env[provider.modelEnv]);
+  const models = [...new Set([envModel, ...provider.models].filter(Boolean))];
+  let lastError = null;
+  let keysTried = 0;
+  // Key rotation: exhaust model fallbacks per key, then shift to next key.
+  // 401/403 = rejected key, so skip straight to the next key.
+  for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
+    keysTried++;
+    for (const model of models) {
+      try {
+        const upstream = await fetch(provider.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${keys[keyIndex]}`,
+            ...provider.extraHeaders,
+          },
+          body: JSON.stringify({
+            model,
+            stream: true,
+            temperature: 0.6,
+            messages: [{ role: 'system', content: system }, ...messages],
+          }),
+        });
+        if (upstream.ok && upstream.body) {
+          if (keyIndex > 0 || tried.length) {
+            console.error(
+              `[${provider.name}] key #${keyIndex + 1} succeeded after earlier failure(s)`,
+            );
+          }
+          return sseResponse(upstream.body);
+        }
+        const snippet = (await upstream.text().catch(() => '')).slice(0, 300);
+        console.error(
+          `[${provider.name}] key #${keyIndex + 1}/${keys.length} upstream ${upstream.status} model=${model} body=${snippet}`,
+        );
+        lastError = { status: upstream.status, model };
+        if (upstream.status === 401 || upstream.status === 403) break;
+        // 429 / other: next model on this key, then next key.
+      } catch (err) {
+        console.error(
+          `[${provider.name}] key #${keyIndex + 1}/${keys.length} fetch failed model=${model} error=${err?.message || err}`,
+        );
+        lastError = { status: 'network', model };
+      }
+    }
+  }
+  tried.push({ label: provider.label, keysTried, keysConfigured: keys.length, ...lastError });
+  return null;
+}
+
+// Gemini last: rotate GOOGLE_API_KEY[_2..5] / GEMINI_API_KEY[_2..5].
+// Non-streaming generateContent, wrapped as one SSE chunk.
+async function tryGemini(messages, system, tried) {
+  const keys = collectKeys(GEMINI_KEY_ENVS);
+  if (!keys.length) return null;
+  const envModel = cleanEnv(process.env.GEMINI_MODEL);
+  const models = [...new Set([envModel, ...GEMINI_MODELS].filter(Boolean))];
   const contents = messages.map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
   }));
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents,
-      }),
-    },
-  );
-  if (!res.ok) {
-    const snippet = (await res.text().catch(() => '')).slice(0, 300);
-    console.error(`[gemini] upstream ${res.status} model=${model} body=${snippet}`);
-    return null;
+  let lastError = null;
+  let keysTried = 0;
+  for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
+    keysTried++;
+    for (const model of models) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${keys[keyIndex]}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: system }] },
+              contents,
+            }),
+          },
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const text =
+            data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+          if (text) {
+            if (keyIndex > 0 || tried.length) {
+              console.error(`[gemini] key #${keyIndex + 1} succeeded after earlier failure(s)`);
+            }
+            return sseResponse(sseText(text));
+          }
+          lastError = { status: 'empty', model };
+          continue;
+        }
+        const snippet = (await res.text().catch(() => '')).slice(0, 300);
+        console.error(
+          `[gemini] key #${keyIndex + 1}/${keys.length} upstream ${res.status} model=${model} body=${snippet}`,
+        );
+        lastError = { status: res.status, model };
+        // 400/401/403 = bad key, 429 = this key's quota: next key either way
+        // (models share the key's quota bucket per model, but rotating keys
+        // is faster than exhausting models on a dead/limited key).
+        if ([400, 401, 403, 429].includes(res.status)) break;
+      } catch (err) {
+        console.error(
+          `[gemini] key #${keyIndex + 1}/${keys.length} fetch failed model=${model} error=${err?.message || err}`,
+        );
+        lastError = { status: 'network', model };
+      }
+    }
   }
-  const data = await res.json();
-  const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-  return text || null;
+  tried.push({ label: 'Gemini', keysTried, keysConfigured: keys.length, ...lastError });
+  return null;
 }
 
 export default async function handler(req) {
@@ -106,90 +233,30 @@ export default async function handler(req) {
   const mode = body.mode || 'chat';
   const system = SYSTEM_PROMPTS[mode] || SYSTEM_PROMPTS.chat;
 
-  const keys = groqKeys();
-  let groqError = null; // { status, model } of the last Groq failure
-  let keysTried = 0;
-  if (keys.length) {
-    const envModel = cleanEnv(process.env.GROQ_MODEL);
-    const models = [...new Set([envModel, ...GROQ_MODELS].filter(Boolean))];
-    // Key rotation: exhaust model fallbacks per key, then shift to next key.
-    // 401/403 = rejected key, so skip straight to the next key.
-    for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
-      keysTried++;
-      for (const model of models) {
-        try {
-          const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${keys[keyIndex]}`,
-            },
-            body: JSON.stringify({
-              model,
-              stream: true,
-              temperature: 0.6,
-              messages: [{ role: 'system', content: system }, ...messages],
-            }),
-          });
-          if (upstream.ok && upstream.body) {
-            if (keyIndex > 0) {
-              console.error(`[groq] key #${keyIndex + 1} succeeded after earlier key failure`);
-            }
-            return new Response(upstream.body, {
-              headers: {
-                'Content-Type': 'text/event-stream',
-                'Cache-Control': 'no-cache',
-                Connection: 'keep-alive',
-              },
-            });
-          }
-          const snippet = (await upstream.text().catch(() => '')).slice(0, 300);
-          console.error(
-            `[groq] key #${keyIndex + 1}/${keys.length} upstream ${upstream.status} model=${model} body=${snippet}`,
-          );
-          groqError = { status: upstream.status, model };
-          // 401/403 = bad key: other models will fail the same way,
-          // move on to the next key immediately.
-          if (upstream.status === 401 || upstream.status === 403) break;
-          // 429 / other upstream errors: try the next model on this key,
-          // then the next key once models are exhausted.
-        } catch (err) {
-          console.error(
-            `[groq] key #${keyIndex + 1}/${keys.length} fetch failed model=${model} error=${err?.message || err}`,
-          );
-          groqError = { status: 'network', model };
-        }
-      }
-    }
+  const tried = []; // providers that were configured but failed
+  for (const provider of OPENAI_PROVIDERS) {
+    const res = await tryOpenAIProvider(provider, messages, system, tried);
+    if (res) return res;
   }
+  const geminiRes = await tryGemini(messages, system, tried);
+  if (geminiRes) return geminiRes;
 
-  const text = await geminiFallback(messages, system).catch((err) => {
-    console.error(`[gemini] fetch failed error=${err?.message || err}`);
-    return null;
-  });
-  if (text) {
-    return new Response(sseText(text), {
-      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
-    });
-  }
-
-  // Key present but upstream failed: say so, naming the status — never
-  // pretend no engine is configured.
-  if (keys.length && groqError) {
-    const hint =
-      groqError.status === 401 || groqError.status === 403
-        ? 'The key(s) were rejected — check GROQ_API_KEY (and GROQ_API_KEY_2..5 if set) in Vercel are full keys (start with gsk_, no quotes or spaces), then redeploy.'
-        : groqError.status === 429
-          ? 'Rate limit hit on every key — wait a minute and try again, or add another key as GROQ_API_KEY_2..5.'
-          : 'Check Vercel function logs for details.';
-    return new Response(
-      sseText(`⚠️ Groq error ${groqError.status} (model ${groqError.model}) after trying ${keysTried} of ${keys.length} configured Groq key(s). ${hint} Calculators, Incoterms and the Polish trainer work without any key.`),
-      { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } },
+  // Nothing configured at all.
+  if (!tried.length) {
+    return sseResponse(
+      sseText('⚠️ No AI engine is configured yet. Add GROQ_API_KEY (or CEREBRAS_API_KEY / OPENROUTER_API_KEY / GOOGLE_API_KEY) in Vercel → Settings → Environment Variables, then redeploy. Calculators, Incoterms and the Polish trainer work without any key.'),
     );
   }
 
-  return new Response(
-    sseText('⚠️ No AI engine is configured yet. Add GROQ_API_KEY (and optionally GOOGLE_API_KEY) in Vercel → Settings → Environment Variables, then redeploy. Calculators, Incoterms and the Polish trainer work without any key.'),
-    { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } },
+  // Configured providers all failed: list exactly what was tried.
+  const summary = tried
+    .map((t) => `${t.label}: error ${t.status} (model ${t.model}, ${t.keysTried}/${t.keysConfigured} key(s) tried)`)
+    .join('; ');
+  const allRateLimited = tried.every((t) => t.status === 429);
+  const hint = allRateLimited
+    ? 'Every configured key is rate-limited — wait a minute and try again, or add more keys (GROQ_API_KEY_2..5, CEREBRAS_API_KEY, OPENROUTER_API_KEY, GOOGLE_API_KEY_2..5).'
+    : 'Check the keys in Vercel are full keys with no quotes or spaces, and see Vercel function logs for details.';
+  return sseResponse(
+    sseText(`⚠️ All configured AI providers failed. Tried — ${summary}. ${hint} Calculators, Incoterms and the Polish trainer work without any key.`),
   );
 }
