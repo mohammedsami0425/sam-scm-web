@@ -1,10 +1,13 @@
 // Vercel serverless function: streaming chat proxy with provider chain.
 // Keys come ONLY from environment variables set in Vercel. All optional;
 // a provider with no keys is skipped. Chain order:
-//   1. Groq       GROQ_API_KEY[_2..5]        (primary, fastest)
-//   2. Cerebras   CEREBRAS_API_KEY[_2..3]
-//   3. OpenRouter OPENROUTER_API_KEY[_2..3]  (free models)
-//   4. Gemini     GOOGLE_API_KEY[_2..5] / GEMINI_API_KEY[_2..5]
+//   1. Groq       GROQ_API_KEY[_]2..5 / GROQ_API_KEY_2..5 (primary)
+//   2. Cerebras   CEREBRAS_API_KEY[_]2..3
+//   3. OpenRouter OPENROUTER_API_KEY[_]2..3 / OPENROUTER_1..3 (free)
+//   4. Gemini     GOOGLE_API_KEY[_]2..5 / GEMINI_API_KEY[_]2..5 /
+//                 Gemini_API1..5 / GEMINI_API1..5
+// Env names are matched case-insensitively by pattern, so variants like
+// GROQ_API_KEY2, OPENROUTER_1 and Gemini_API1 all work.
 // Any key may hold a comma-separated list. On 401/403/429 or any upstream
 // failure for one key, the next key — then the next provider — is tried.
 // Never put keys in code or in the frontend.
@@ -25,7 +28,7 @@ const OPENAI_PROVIDERS = [
     name: 'groq',
     label: 'Groq',
     url: 'https://api.groq.com/openai/v1/chat/completions',
-    keyEnvs: ['GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3', 'GROQ_API_KEY_4', 'GROQ_API_KEY_5'],
+    keyPattern: /^groq(?:_api)?(?:_?key)?_?\d*$/i,
     modelEnv: 'GROQ_MODEL',
     models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b'],
     extraHeaders: {},
@@ -34,7 +37,7 @@ const OPENAI_PROVIDERS = [
     name: 'cerebras',
     label: 'Cerebras',
     url: 'https://api.cerebras.ai/v1/chat/completions',
-    keyEnvs: ['CEREBRAS_API_KEY', 'CEREBRAS_API_KEY_2', 'CEREBRAS_API_KEY_3'],
+    keyPattern: /^cerebras(?:_api)?(?:_?key)?_?\d*$/i,
     modelEnv: 'CEREBRAS_MODEL',
     models: ['llama-3.3-70b', 'llama3.1-8b'],
     extraHeaders: {},
@@ -43,7 +46,7 @@ const OPENAI_PROVIDERS = [
     name: 'openrouter',
     label: 'OpenRouter',
     url: 'https://openrouter.ai/api/v1/chat/completions',
-    keyEnvs: ['OPENROUTER_API_KEY', 'OPENROUTER_API_KEY_2', 'OPENROUTER_API_KEY_3'],
+    keyPattern: /^openrouter(?:_api)?(?:_?key)?_?\d*$/i,
     modelEnv: 'OPENROUTER_MODEL',
     models: [
       'meta-llama/llama-3.3-70b-instruct:free',
@@ -58,10 +61,7 @@ const OPENAI_PROVIDERS = [
   },
 ];
 
-const GEMINI_KEY_ENVS = [
-  'GOOGLE_API_KEY', 'GOOGLE_API_KEY_2', 'GOOGLE_API_KEY_3', 'GOOGLE_API_KEY_4', 'GOOGLE_API_KEY_5',
-  'GEMINI_API_KEY', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3', 'GEMINI_API_KEY_4', 'GEMINI_API_KEY_5',
-];
+const GEMINI_KEY_PATTERN = /^(?:google|gemini)(?:_api)?(?:_?key)?_?\d*$/i;
 const GEMINI_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite'];
 
 function sseText(text) {
@@ -89,11 +89,24 @@ function cleanEnv(value) {
   return v;
 }
 
-// Collect keys from the given env names in priority order. Each value may
+// Collect keys by scanning process.env names matching a provider pattern
+// (case-insensitive), so aliases Sam actually used — GROQ_API_KEY2,
+// OPENROUTER_1, Gemini_API1 — work alongside canonical GROQ_API_KEY_2 etc.
+// Ordered by numeric suffix (unnumbered = 1), then name. Each value may
 // itself be a comma-separated list. Duplicates/blanks dropped, never logged.
-function collectKeys(envNames) {
+// Model-override vars (GROQ_MODEL, GEMINI_MODEL, ...) never match.
+function collectKeys(pattern) {
+  const names = Object.keys(process.env)
+    .filter((name) => pattern.test(name))
+    .sort((a, b) => {
+      const num = (n) => {
+        const m = n.match(/(\d+)$/);
+        return m ? parseInt(m[1], 10) : 1;
+      };
+      return num(a) - num(b) || a.localeCompare(b);
+    });
   const keys = [];
-  for (const name of envNames) {
+  for (const name of names) {
     const value = process.env[name];
     if (!value) continue;
     for (const part of String(value).split(',')) {
@@ -108,7 +121,7 @@ function collectKeys(envNames) {
 // Returns a streaming Response on success, or null (recording the failure
 // in `tried`) so the chain can move to the next provider.
 async function tryOpenAIProvider(provider, messages, system, tried) {
-  const keys = collectKeys(provider.keyEnvs);
+  const keys = collectKeys(provider.keyPattern);
   if (!keys.length) return null;
   const envModel = cleanEnv(process.env[provider.modelEnv]);
   const models = [...new Set([envModel, ...provider.models].filter(Boolean))];
@@ -161,10 +174,10 @@ async function tryOpenAIProvider(provider, messages, system, tried) {
   return null;
 }
 
-// Gemini last: rotate GOOGLE_API_KEY[_2..5] / GEMINI_API_KEY[_2..5].
+// Gemini last: rotate GOOGLE/GEMINI key aliases (incl. Gemini_API1..5).
 // Non-streaming generateContent, wrapped as one SSE chunk.
 async function tryGemini(messages, system, tried) {
-  const keys = collectKeys(GEMINI_KEY_ENVS);
+  const keys = collectKeys(GEMINI_KEY_PATTERN);
   if (!keys.length) return null;
   const envModel = cleanEnv(process.env.GEMINI_MODEL);
   const models = [...new Set([envModel, ...GEMINI_MODELS].filter(Boolean))];
